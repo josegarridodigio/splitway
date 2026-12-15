@@ -66,12 +66,12 @@ for scenario in full fresh prefs; do
 
     result=$(cat "$work/out/result" 2>/dev/null || echo "FAILED: the shell did not finish ($status)")
     # An error in our files fails the test even if the scenario went on.
-    problems=$(grep -E "JS ERROR|JS WARNING|Splitway|St-CRITICAL|Clutter-CRITICAL" "$work/out/shell.log" |
-        grep -vE "Splitway test driver" || true)
+    ours=0
+    problems=$("$root/scripts/tests/shell-problems.py" "$work/out/shell.log") || ours=1
     echo "$scenario: $result"
-    if [ "$result" != passed ] || [ -n "$problems" ]; then
+    [ -z "$problems" ] || echo "$problems"
+    if [ "$result" != passed ] || [ "$ours" = 1 ]; then
         failed=1
-        [ -n "$problems" ] && echo "$problems"
         tail -n 15 "$work/out/shell.log"
     fi
     if [ -n "$shots" ]; then

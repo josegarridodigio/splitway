@@ -4,3 +4,4 @@ set -eu
 cd "$(dirname "$0")"
 ./install.sh
 ./release.sh
+./problems.sh
