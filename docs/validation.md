@@ -47,6 +47,21 @@ now behaves the same:
   as the server's;
 - the DNS device's connection says "activating" for seconds after it works.
 
+## Two VPNs, on another machine
+
+Ubuntu 26.04, GNOME 50.1, NetworkManager 1.54, OpenVPN 2.7, 42 network devices, most
+of them Docker's, and Tailscale running. Two OpenVPN servers in the local network,
+each with its internal network, its DNS and `redirect-gateway`. Ten rounds of each,
+with the code of 0.1.1:
+
+| Check | Result |
+|---|---|
+| Manage a VPN and turn it on at once | 10 of 10, connected in 0.7 s |
+| Turn on two VPNs, one right after the other | 10 of 10, each site through its own VPN. With 0.1.0, not connected after 25 s |
+| "Only for chosen sites" on a VPN that is on and carries everything | 10 of 10, and only the chosen sites use it |
+| All traffic through a VPN whose server is in the local network, and back | Works. With 0.1.0 it never did |
+| Stop the service with both connected, and while one connects | 0.05 s. With 0.1.0, up to 90 s and killed |
+
 ## Still to be checked
 
 - A suspension of several minutes: on the test machine the graphics driver cut it

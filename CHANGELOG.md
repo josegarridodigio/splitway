@@ -8,7 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `splitway` and the MCP server shorten the e-mail addresses of Tailscale's
+  accounts: `a…@example.com`. The shortened name also works to change account.
+- `splitway doctor` asks the running service what it may do in the network, so it
+  no longer reports a false problem over SSH.
+
 ### Fixed
+
+- A VPN could stay "connecting", and then nothing else worked, when it was turned
+  on right after choosing to manage it or right after another VPN. The daemon no
+  longer stops hearing NetworkManager while a VPN connects.
+- The service stops within seconds even if NetworkManager does not answer.
+- Choosing "only for chosen sites" for a VPN that was on could leave it carrying
+  all traffic.
+- A VPN whose server is in the local network can carry all traffic, and its rules
+  no longer stay waiting.
+- The DNS device is not made several times over when the service starts.
 
 ## [0.1.0] - 2026-12-15
 
