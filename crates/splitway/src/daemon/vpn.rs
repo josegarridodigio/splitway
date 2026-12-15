@@ -3,7 +3,7 @@
 use std::net::{IpAddr, SocketAddr};
 
 use ipnet::IpNet;
-use splitway_core::VpnConfig;
+use splitway_core::{Traffic, VpnConfig};
 use splitway_dns::Upstream;
 use splitway_nm::{Tunnel, VpnState};
 use tokio::time::Instant;
@@ -46,6 +46,8 @@ pub(super) struct Vpn {
     pub(super) pushed: Vec<IpNet>,
     /// The kernel lost routes we had put in place, so all of them go in again.
     pub(super) put_back: bool,
+    /// We are the ones who connected it this time.
+    pub(super) ours: bool,
 }
 
 impl Vpn {
@@ -69,6 +71,7 @@ impl Vpn {
             next_repair: now,
             pushed: Vec::new(),
             put_back: false,
+            ours: false,
         }
     }
 
@@ -95,6 +98,11 @@ impl Vpn {
             VpnState::Up(_) if self.health.is_responsive() => VpnHealth::Healthy,
             VpnState::Up(_) => VpnHealth::Unresponsive,
         }
+    }
+
+    /// It should carry everything, and it can.
+    pub(super) fn takes_all(&self) -> bool {
+        self.is_healthy() && self.config.traffic == Traffic::All
     }
 
     /// The user does not want it any more, so nothing about it is news.

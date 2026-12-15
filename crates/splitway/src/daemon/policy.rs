@@ -18,6 +18,8 @@ use super::Input;
 #[derive(Debug, Default)]
 pub(super) struct Routing {
     pub(super) rules: RuleSet,
+    /// The VPN that carries all traffic now.
+    pub(super) all: Option<VpnId>,
     /// Every managed VPN, with its servers while it is healthy.
     pub(super) vpns: BTreeMap<VpnId, VpnDns>,
     pub(super) physical: Option<Upstream>,
@@ -65,8 +67,16 @@ impl Policy for DaemonPolicy {
         self.read(|routing| {
             let rule = match_name(&routing.rules, name);
             let found = rule.and_then(|rule| Some((rule.id, routing.vpns.get(&rule.vpn)?)));
-            found.map_or(Route::Plain, |(rule, dns)| Route::Vpn {
-                rule,
+            if let Some((rule, dns)) = found {
+                let (upstream, has_ipv6) = (dns.upstream.clone(), dns.has_ipv6);
+                return Route::Vpn {
+                    rule,
+                    upstream,
+                    has_ipv6,
+                };
+            }
+            let all = routing.all.as_ref().and_then(|vpn| routing.vpns.get(vpn));
+            all.map_or(Route::Plain, |dns| Route::All {
                 upstream: dns.upstream.clone(),
                 has_ipv6: dns.has_ipv6,
             })

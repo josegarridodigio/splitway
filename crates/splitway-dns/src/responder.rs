@@ -29,6 +29,11 @@ pub enum Route {
         upstream: Option<Upstream>,
         has_ipv6: bool,
     },
+    /// The name belongs to no rule, but a VPN carries all traffic.
+    All {
+        upstream: Option<Upstream>,
+        has_ipv6: bool,
+    },
     /// The name belongs to no rule.
     Plain,
 }
@@ -91,7 +96,8 @@ impl<P: Policy> Responder<P> {
             .map_or(Route::Plain, |name| self.policy.classify(&name));
         let physical = self.policy.physical();
         let (rule, has_ipv6, upstreams) = match route {
-            Route::Plain => (None, false, [None, physical]),
+            Route::Plain => (None, true, [None, physical]),
+            Route::All { upstream, has_ipv6 } => (None, has_ipv6, [upstream, physical]),
             Route::Vpn {
                 rule,
                 upstream,
@@ -102,10 +108,11 @@ impl<P: Policy> Responder<P> {
         // cannot carry, and address hints nobody would learn.
         let bypasses = match query.kind() {
             RecordType::AAAA => !has_ipv6,
-            RecordType::HTTPS | RecordType::SVCB => true,
+            // For a rule, the hints in these would never be learned.
+            RecordType::HTTPS | RecordType::SVCB => !has_ipv6 || rule.is_some(),
             _ => false,
         };
-        if rule.is_some() && bypasses {
+        if bypasses {
             return query.empty_reply(ResponseCode::NoError);
         }
         let Some(reply) = forward(query, bytes, upstreams.into_iter().flatten()).await else {

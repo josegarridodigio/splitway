@@ -88,6 +88,12 @@ async fn exit_codes_match_the_documentation() {
         (&["rule", "undo"], "nothing-to-undo", 4),
         (&["tailscale", "switch", "nope"], "unknown-profile", 4),
         (&["vpn", "off", "office"], "needs-confirmation", 5),
+        (
+            &["vpn", "traffic", "office", "all"],
+            "needs-confirmation",
+            5,
+        ),
+        (&["vpn", "traffic", "lab", "all"], "not-managed", 4),
         (&["tailscale", "down"], "needs-confirmation", 5),
         (&["tailscale", "switch", "HOME"], "needs-confirmation", 5),
         (

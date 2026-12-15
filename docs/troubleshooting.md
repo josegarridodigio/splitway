@@ -20,6 +20,11 @@ is still missing, `gnome-extensions enable splitway@josegarridodigio.github.io`.
 the log says why. Exit status 78 means that `~/.config/splitway/config.toml` is
 not valid. Splitway never overwrites it: fix it or move it away.
 
+## Everything goes through the VPN, and it is slow
+
+The VPN was turned on from GNOME's menu, which means all traffic. Choose *Only
+the chosen destinations* under the VPN's switch.
+
 ## An internal site stopped working
 
 It probably worked because the VPN carried everything. Add it. Sites often need

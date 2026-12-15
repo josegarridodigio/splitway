@@ -4,8 +4,9 @@ import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Gtk from 'gi://Gtk';
 
-import {vpnState} from '../format.js';
+import {trafficOptions, vpnState} from '../format.js';
 import {DaemonPage, Follower} from './common.js';
 
 class VpnGroup {
@@ -17,10 +18,18 @@ class VpnGroup {
 
         this.managed = new Follower(
             new Adw.SwitchRow({
-                title: _('Use it only for chosen destinations'),
+                title: _('Manage with Splitway'),
                 subtitle: _('Otherwise Splitway leaves this VPN alone'),
             }),
             on => this._manage(on));
+        this._options = trafficOptions(context.t);
+        this._traffic = new Adw.ComboRow({
+            title: _('Traffic'),
+            subtitle: _('Turning the VPN on from the system menu means all traffic'),
+            model: Gtk.StringList.new(this._options.map(option => option.label)),
+        });
+        this._followingTraffic = false;
+        this._traffic.connect('notify::selected', () => this._chooseTraffic());
         this._login = new Follower(
             new Adw.SwitchRow({title: _('Connect at login')}),
             on => this._set({connect_at_login: on}));
@@ -31,7 +40,7 @@ class VpnGroup {
             title: _('Also routed by this VPN'),
             subtitle_selectable: true,
         });
-        for (const row of [this.managed.row, this._login.row, this._reconnect.row, this._pushed])
+        for (const row of [this.managed.row, this._traffic, this._login.row, this._reconnect.row, this._pushed])
             this.group.add(row);
         this.update(vpn);
     }
@@ -43,10 +52,22 @@ class VpnGroup {
         this.managed.follow(vpn.managed);
         this._login.follow(vpn.connect_at_login);
         this._reconnect.follow(vpn.reconnect);
+        this._followingTraffic = true;
+        this._traffic.selected = this._options.findIndex(option => option.id === vpn.traffic);
+        this._followingTraffic = false;
+        this._traffic.sensitive = vpn.managed;
         this._login.row.sensitive = vpn.managed;
         this._reconnect.row.sensitive = vpn.managed;
         this._pushed.visible = vpn.managed && vpn.pushed.length > 0;
         this._pushed.subtitle = vpn.pushed.join(', ');
+    }
+
+    async _chooseTraffic() {
+        if (this._followingTraffic)
+            return;
+        const {id} = this._options[this._traffic.selected];
+        if (!await this._context.attempt(() => this._context.client.setVpnAllTraffic(this._vpn.id, id === 'all')))
+            this.update(this._vpn);
     }
 
     async _set(changes) {

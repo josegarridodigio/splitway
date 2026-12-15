@@ -16,10 +16,11 @@ use splitway::daemon::{
     Command, Daemon, Handle, Kernel, Notice, Outcome, Paths, Resolver, RuleState, RuleView,
     Snapshot, System, VpnHealth,
 };
-use splitway_core::{Config, DomainName, LocalNet, VpnConfig, VpnId};
+use splitway_core::{Config, DomainName, LocalNet, Traffic, VpnConfig, VpnId};
 use splitway_dns::Upstream;
 use splitway_nm::{
-    FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel, VpnProfile, VpnState,
+    DnsScope, FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel, VpnProfile,
+    VpnState,
 };
 use splitway_tailscale::{Tailscale, TsError, TsProfile, TsProfileId, TsState, TsStatus};
 use tokio::{
@@ -151,7 +152,7 @@ pub fn physical(dns: [u8; 4]) -> Physical {
         dns: vec![dns.into()],
         local: LocalNet {
             gateways: vec![[192, 0, 2, 1].into()],
-            vpn_servers: vec![],
+            vpn_servers: vec![[192, 0, 2, 200].into()],
             subnets: vec!["192.0.2.0/24".parse().unwrap()],
             tailscale: None,
         },
@@ -321,8 +322,11 @@ impl Network for Fake {
         Ok(())
     }
 
-    async fn ensure_dns_tun(&self, domains: &BTreeSet<DomainName>) -> Result<(), NmError> {
-        self.world().domains = domains.iter().map(ToString::to_string).collect();
+    async fn ensure_dns_tun(&self, scope: &DnsScope) -> Result<(), NmError> {
+        self.world().domains = match scope {
+            DnsScope::Domains(domains) => domains.iter().map(ToString::to_string).collect(),
+            DnsScope::Everything => BTreeSet::from([".".to_owned()]),
+        };
         Ok(())
     }
 
@@ -451,6 +455,7 @@ pub const ALWAYS_ON: VpnConfig = VpnConfig {
     managed: true,
     connect_at_login: true,
     reconnect: true,
+    traffic: Traffic::Chosen,
 };
 
 pub fn config(rules: &[(&str, &str)], vpns: &[&str]) -> Config {

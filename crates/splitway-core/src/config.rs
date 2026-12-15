@@ -27,6 +27,19 @@ pub struct VpnConfig {
     pub managed: bool,
     pub connect_at_login: bool,
     pub reconnect: bool,
+    #[serde(default)]
+    pub traffic: Traffic,
+}
+
+/// What goes through a managed VPN.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Traffic {
+    /// Only the destinations with a rule.
+    #[default]
+    Chosen,
+    /// Everything. At most one VPN can be like this.
+    All,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -176,6 +189,7 @@ mod tests {
                 managed: true,
                 connect_at_login: true,
                 reconnect: false,
+                traffic: Traffic::All,
             },
         );
         config
@@ -235,5 +249,16 @@ mod tests {
             assert!(Config::load(&path).is_err(), "accepted {text:?}");
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
+    }
+
+    #[test]
+    fn files_from_before_traffic_could_be_chosen_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let text =
+            "version = 1\n[vpns.x]\nmanaged = true\nconnect_at_login = true\nreconnect = true\n";
+        fs::write(&path, text).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(config.vpns[&VpnId("x".into())].traffic, Traffic::Chosen);
     }
 }

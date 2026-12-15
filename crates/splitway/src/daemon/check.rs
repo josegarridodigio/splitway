@@ -124,7 +124,18 @@ fn reason(path: Path, rule: Option<&RuleView>, vpn: Option<&str>, all: &Snapshot
         (_, Some(cause)) => format!("the rule {} does not apply: {cause}", rule.target),
         (_, None) => format!("the rule {} is not in place yet", rule.target),
     });
-    let because = because.unwrap_or_else(|| "no rule mentions it".to_owned());
+    let all = all
+        .vpns
+        .iter()
+        .any(|one| one.carries_all && Some(one.name.as_str()) == vpn);
+    let because = because.unwrap_or_else(|| {
+        if all {
+            "it carries all traffic"
+        } else {
+            "no rule mentions it"
+        }
+        .to_owned()
+    });
     match path {
         Path::Vpn => format!("It goes through {}: {because}.", vpn.unwrap_or("a VPN")),
         Path::Direct => format!("It goes out directly: {because}."),

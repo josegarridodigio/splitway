@@ -27,6 +27,9 @@ sites, and the rest goes out through your own connection.
 - **It shows the path that is really taken.** "Through the VPN" means that the
   kernel said so, not that a rule exists.
 - **No password.** Not to install it, not to use it. It runs as your own user.
+- **Everything, when you want it.** One choice in the menu sends all traffic
+  through the VPN and back, without reconnecting. Turning the VPN on from GNOME's
+  own menu means everything too, as always.
 - **When the VPN drops**, its destinations go out directly and you are told. A
   VPN that is connected but does not answer counts as down. It reconnects.
 - **Beside Tailscale.** Its state and profiles are in the same menu, and you see
@@ -68,6 +71,7 @@ The same from a terminal:
 splitway rule add build.example.com
 splitway check build.example.com     # where it goes, and why
 splitway status
+splitway vpn traffic office all --yes # everything, until you say `chosen`
 splitway --dry-run vpn off office    # what would happen
 ```
 

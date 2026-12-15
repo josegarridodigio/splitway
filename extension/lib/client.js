@@ -139,6 +139,10 @@ export const SplitwayClient = GObject.registerClass({
         return this._change('SetVpnConfig', 'sbbb', [id, managed, connect_at_login, reconnect], true);
     }
 
+    setVpnAllTraffic(id, all) {
+        return this._change('SetVpnAllTraffic', 'sb', [id, all], true);
+    }
+
     setTailscaleOn(on) {
         return this._change('SetTailscaleOn', 'b', [on], true);
     }

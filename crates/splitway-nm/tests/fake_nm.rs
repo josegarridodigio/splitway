@@ -9,9 +9,9 @@ use std::{
 
 use futures_util::{StreamExt, stream::BoxStream};
 use ipnet::IpNet;
-use splitway_core::{DomainName, VpnId};
+use splitway_core::VpnId;
 use splitway_nm::{
-    FailReason, Network, NetworkManager, NmError, NmEvent, SavedProfile, Tunnel, VpnState,
+    DnsScope, FailReason, Network, NetworkManager, NmError, NmEvent, SavedProfile, Tunnel, VpnState,
 };
 use support::{Fake, OFFICE, Settings, address, entries, path, value};
 use tokio::time::timeout;
@@ -25,8 +25,8 @@ fn nets(list: &[&str]) -> BTreeSet<IpNet> {
     list.iter().map(|n| n.parse().unwrap()).collect()
 }
 
-fn domains(list: &[&str]) -> BTreeSet<DomainName> {
-    list.iter().map(|n| n.parse().unwrap()).collect()
+fn domains(list: &[&str]) -> DnsScope {
+    DnsScope::Domains(list.iter().map(|n| n.parse().unwrap()).collect())
 }
 
 async fn tunnel(nm: &NetworkManager) -> Tunnel {
@@ -425,4 +425,18 @@ async fn the_dns_tun_is_not_waited_for() {
     assert!(nm.has_dns_tun().await.unwrap());
     fake.world().paths("", "Devices", &["Devices/1"]);
     assert!(!nm.has_dns_tun().await.unwrap());
+}
+
+#[tokio::test]
+async fn the_dns_tun_can_answer_for_everything_and_go_back() {
+    let (fake, nm) = Fake::start().await;
+    let search = || {
+        let (settings, _) = fake.world().applied[path("Devices/9").as_str()].clone();
+        settings["ipv4"]["dns-search"].clone()
+    };
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    nm.ensure_dns_tun(&DnsScope::Everything).await.unwrap();
+    assert_eq!(search(), value(vec!["~."]));
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    assert_eq!(search(), value(vec!["~example.com"]));
 }

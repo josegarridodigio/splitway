@@ -18,6 +18,7 @@ pub enum ErrorCode {
     UnknownRule,
     UnknownProfile,
     NothingToUndo,
+    NotManaged,
     NotAllowed,
     /// The action can cut connectivity and was not confirmed.
     NeedsConfirmation,
@@ -29,7 +30,7 @@ pub enum ErrorCode {
 }
 
 /// Every code with its name on D-Bus.
-const NAMES: [(ErrorCode, &str); 14] = [
+const NAMES: [(ErrorCode, &str); 15] = [
     (ErrorCode::Invalid, "Invalid"),
     (ErrorCode::Forbidden, "Forbidden"),
     (ErrorCode::Duplicate, "Duplicate"),
@@ -37,6 +38,7 @@ const NAMES: [(ErrorCode, &str); 14] = [
     (ErrorCode::UnknownRule, "UnknownRule"),
     (ErrorCode::UnknownProfile, "UnknownProfile"),
     (ErrorCode::NothingToUndo, "NothingToUndo"),
+    (ErrorCode::NotManaged, "NotManaged"),
     (ErrorCode::NotAllowed, "NotAllowed"),
     (ErrorCode::NeedsConfirmation, "NeedsConfirmation"),
     (ErrorCode::NotRunning, "NotRunning"),
@@ -77,6 +79,7 @@ impl ErrorCode {
             Self::UnknownRule => "List the rules with `splitway rule list`.",
             Self::UnknownProfile => "List the profiles with `splitway tailscale status`.",
             Self::NothingToUndo => "Only the last removed rule can be brought back.",
+            Self::NotManaged => "Manage it first with `splitway vpn set NAME --managed on`.",
             Self::NotAllowed => {
                 "An administrator can allow it once with `sudo tailscale set --operator=$USER`."
             }

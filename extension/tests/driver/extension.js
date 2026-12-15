@@ -152,8 +152,8 @@ export default class Driver extends Extension {
 
         // Nothing else moves when a list opens or closes.
         await sleep(400);
-        const above = [...indicator._vpns.values(), ...rows(), ...rows().map(row => row.label), indicator._adder._entry,
-            indicator._tailscaleSwitch, indicator._profiles.label];
+        const above = [...indicator._vpns.values()].flatMap(({power, traffic}) => [power, traffic.label]).concat(...rows(), ...rows().map(row => row.label), indicator._adder._entry,
+            indicator._tailscaleSwitch, indicator._profiles.label);
         await this._still('a list opens', above, () => indicator._profiles.setSubmenuShown(true));
         // News while it is open must not close it.
         const option = indicator._profiles.menu._getMenuItems()[0];
@@ -162,7 +162,7 @@ export default class Driver extends Extension {
         await this._still('a list closes', above, () => indicator._profiles.setSubmenuShown(false));
 
         // Turning the VPN off and on.
-        const vpn = [...indicator._vpns.values()][0];
+        const {power: vpn, traffic} = [...indicator._vpns.values()][0];
         const fixed = [...rows(), indicator._adder._entry, indicator._tailscaleSwitch, indicator._profiles, indicator.menu.actor];
         await this._still('the VPN goes off', fixed, () => this._straight('it is turned off', vpn, () => vpn.activate()));
         await until('the VPN to go off', () => client.status.vpns.find(v => v.managed).health === 'off');
@@ -171,6 +171,16 @@ export default class Driver extends Extension {
         await this._shot('vpn-off');
         await this._still('the VPN comes back', fixed, () => this._straight('it is turned on', vpn, () => vpn.activate()));
         await until('the VPN to come back', () => client.status.vpns.find(v => v.managed).health === 'healthy');
+
+        // All traffic, and back.
+        traffic.setSubmenuShown(true);
+        await this._shot('traffic');
+        traffic.menu._getMenuItems()[1].activate(Clutter.get_current_event());
+        await until('all traffic', () => client.status.vpns.some(v => v.carries_all));
+        check('the icon says so', indicator._icon.gicon === indicator._icons.everything);
+        await this._shot('everything');
+        traffic.menu._getMenuItems()[0].activate(Clutter.get_current_event());
+        await until('only the chosen ones', () => !client.status.vpns.some(v => v.carries_all));
 
         // Changing the Tailscale profile asks first.
         indicator._profiles.setSubmenuShown(true);

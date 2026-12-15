@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use serde::Serialize;
-use splitway_api::{Change, Check, DoctorReport, History, Status};
+use splitway_api::{Change, Check, DoctorReport, History, Status, Traffic};
 
 fn name<T: Serialize>(value: T) -> String {
     let value = serde_json::to_value(value).unwrap_or_default();
@@ -62,10 +62,11 @@ pub(super) fn vpns_text(status: &Status) -> String {
         return "NetworkManager has no VPN. Add one in GNOME Settings.".to_owned();
     }
     let rows = status.vpns.iter().map(|vpn| {
-        let managed = if vpn.managed {
-            "managed"
-        } else {
-            "not managed"
+        let managed = match (vpn.managed, vpn.traffic) {
+            (false, _) => "not managed",
+            (true, Traffic::Chosen) => "chosen sites",
+            (true, Traffic::All) if vpn.carries_all => "all traffic",
+            (true, Traffic::All) => "all traffic when connected",
         };
         vec![vpn.name.clone(), name(vpn.health), managed.to_owned()]
     });

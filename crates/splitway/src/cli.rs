@@ -12,7 +12,7 @@ use std::{
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 use splitway_api::{
-    API, ApiError, Call, Change, Client, ErrorCode, Failure, Options, Origin, schemas,
+    API, ApiError, Call, Change, Client, ErrorCode, Failure, Options, Origin, Traffic, schemas,
 };
 use splitway_nm::NetworkManager;
 use zbus::Connection;
@@ -126,6 +126,12 @@ enum VpnCommand {
     Off {
         vpn: String,
     },
+    /// Choose what goes through a VPN: the sites with a rule, or everything.
+    Traffic {
+        vpn: String,
+        #[arg(value_parser = traffic, value_name = "chosen|all")]
+        traffic: Traffic,
+    },
     /// Change how Splitway treats a VPN. What is left out stays as it is.
     Set {
         vpn: String,
@@ -157,6 +163,14 @@ enum ConfigCommand {
     Apply {
         file: PathBuf,
     },
+}
+
+fn traffic(text: &str) -> Result<Traffic, String> {
+    match text {
+        "chosen" => Ok(Traffic::Chosen),
+        "all" => Ok(Traffic::All),
+        _ => Err("write chosen or all".to_owned()),
+    }
 }
 
 fn on_off(text: &str) -> Result<bool, String> {
@@ -305,6 +319,7 @@ async fn talk(client: &Client, command: Command, options: Options) -> Result<Out
         Command::Rule(RuleCommand::Undo) => Call::UndoRemove,
         Command::Vpn(VpnCommand::On { vpn }) => Call::SetVpnOn(vpn, true),
         Command::Vpn(VpnCommand::Off { vpn }) => Call::SetVpnOn(vpn, false),
+        Command::Vpn(VpnCommand::Traffic { vpn, traffic }) => Call::SetVpnTraffic(vpn, traffic),
         Command::Vpn(VpnCommand::Set {
             vpn,
             managed,

@@ -29,9 +29,12 @@ does the same with `--json`.
 Prefer the narrowest rule that does the job. A domain is better than its
 address, because Splitway follows the address when it changes.
 
+To send everything, use `vpn_set_traffic` with `all` instead of a wide rule, and
+`chosen` to go back. `carries_all` in `status` says whether it is so right now.
+
 ## Actions that can cut the connection
 
-Turning a VPN on or off, changing `managed`, turning Tailscale off, changing its
+Turning a VPN on or off, changing `managed` or its traffic, turning Tailscale off, changing its
 profile, and a `config_apply` that does any of these fail with
 `needs-confirmation`. The connection can be yours too.
 

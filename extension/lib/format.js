@@ -3,7 +3,7 @@
 //
 // `t` holds the translation functions: {gettext, ngettext, pgettext}.
 
-/** Which icon sums everything up: connected, degraded or disconnected. */
+/** Which icon sums everything up: connected, everything, degraded or disconnected. */
 export function iconFor(status) {
     const managed = status?.vpns.filter(vpn => vpn.managed) ?? [];
     const healthy = managed.filter(vpn => vpn.health === 'healthy').length;
@@ -11,6 +11,8 @@ export function iconFor(status) {
         status?.rules.some(rule => rule.state === 'error');
     if (trouble || (healthy > 0 && healthy < managed.length))
         return 'degraded';
+    if (managed.some(vpn => vpn.carries_all))
+        return 'everything';
     return healthy > 0 ? 'connected' : 'disconnected';
 }
 
@@ -21,6 +23,7 @@ export function iconDescription(status, t) {
         return _('Splitway is not running');
     return {
         connected: _('Splitway: connected'),
+        everything: _('Splitway: all traffic goes through the VPN'),
         degraded: _('Splitway: something needs attention'),
         disconnected: _('Splitway: disconnected'),
     }[iconFor(status)];
@@ -106,6 +109,15 @@ export function vpnState(vpn, t) {
     return {label, on: !['off', 'disconnecting', 'auth-failed'].includes(vpn.health)};
 }
 
+/** What can go through a VPN, in the order to offer it. */
+export function trafficOptions(t) {
+    const {gettext: _} = t;
+    return [
+        {id: 'chosen', label: _('Only the chosen destinations')},
+        {id: 'all', label: _('All traffic')},
+    ];
+}
+
 /** The state of Tailscale, and whether its switch is on. */
 export function tailscaleState(tailscale, t) {
     const {gettext: _, pgettext} = t;
@@ -134,6 +146,7 @@ export function errorText(error, t) {
         UnknownRule: _('That destination is no longer in the list'),
         UnknownProfile: _('That Tailscale profile no longer exists'),
         NothingToUndo: _('There is nothing to bring back'),
+        NotManaged: _('Splitway does not manage that VPN'),
         NotAllowed: _('Your user may not control Tailscale'),
         NeedsConfirmation: _('This has to be confirmed'),
         NotRunning: _('Splitway is not running'),
@@ -159,6 +172,8 @@ export function activityText(change, t) {
         'vpn-on': [fill(_('Connected %s')), 'network-vpn-symbolic'],
         'vpn-off': [fill(_('Disconnected %s')), 'network-vpn-disconnected-symbolic'],
         'vpn-set': [fill(_('Changed the settings of %s')), 'preferences-system-symbolic'],
+        'traffic-all': [fill(_('All traffic through %s')), 'network-workgroup-symbolic'],
+        'traffic-chosen': [fill(_('Only the chosen destinations through %s')), 'view-list-symbolic'],
         'notifications-on': [_('Turned on notifications'), 'preferences-system-symbolic'],
         'notifications-off': [_('Turned off notifications'), 'preferences-system-symbolic'],
         'config-apply': [_('Replaced the whole configuration'), 'document-save-symbolic'],
@@ -170,6 +185,7 @@ export function activityText(change, t) {
         menu: _('You, from the desktop'),
         cli: _('Command line'),
         mcp: _('AI agent'),
+        system: _('The network menu'),
     }[change.origin] ?? _('Another program');
     return {title, icon, origin};
 }
@@ -201,6 +217,10 @@ export function noticeText(kind, vpn, t) {
         'vpn-back': {
             title: fill(_('%s is back')),
             body: _('Its destinations go through it again.'),
+        },
+        'all-traffic': {
+            title: fill(_('All traffic goes through %s')),
+            body: _('You turned it on from the system menu. Splitway can go back to the chosen destinations.'),
         },
         'auth-failed': {
             title: fill(_('%s rejected the password')),

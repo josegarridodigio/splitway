@@ -10,7 +10,7 @@ mod plan;
 mod rule;
 mod target;
 
-pub use config::{Config, ConfigError, VpnConfig};
+pub use config::{Config, ConfigError, Traffic, VpnConfig};
 pub use learned::Learned;
 pub use matcher::{match_name, routing_domains};
 pub use plan::{Issue, MAX_ROUTES_PER_VPN, RoutePlan, effective, plan};

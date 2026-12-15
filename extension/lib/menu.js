@@ -11,7 +11,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Adder} from './adder.js';
 import {Choices} from './choices.js';
 import {confirm} from './dialog.js';
-import {errorText, iconDescription, iconFor, tailscaleState, vpnState} from './format.js';
+import {errorText, iconDescription, iconFor, tailscaleState, trafficOptions, vpnState} from './format.js';
 import {Problem} from './problem.js';
 import {DIM, RuleList} from './rules.js';
 
@@ -151,26 +151,40 @@ class Indicator extends PanelMenu.Button {
     }
 
     _updateVpns(vpns) {
+        const {gettext: _} = this._t;
         const managed = vpns.filter(vpn => vpn.managed);
-        for (const [id, item] of this._vpns) {
+        for (const [id, rows] of this._vpns) {
             if (!managed.some(vpn => vpn.id === id)) {
-                item.destroy();
+                rows.power.destroy();
+                rows.traffic.destroy();
                 this._vpns.delete(id);
             }
         }
         for (const vpn of managed) {
-            let item = this._vpns.get(vpn.id);
-            if (!item) {
-                item = new StateSwitch(on => this._try(() => this._client.setVpnOn(vpn.id, on)));
-                this._vpns.set(vpn.id, item);
-                this._vpnSection.addMenuItem(item);
-                item.set_y_expand(false);
-            }
-            item.follow(vpn.name, vpnState(vpn, this._t));
+            const {power, traffic} = this._vpns.get(vpn.id) ?? this._addVpn(vpn.id);
+            power.follow(vpn.name, vpnState(vpn, this._t));
+            const options = trafficOptions(this._t);
+            traffic.label.text = options.find(option => option.id === vpn.traffic).label;
+            traffic.accessible_name = _('Traffic through %s: %s').replace('%s', () => vpn.name)
+                .replace('%s', () => traffic.label.text);
+            traffic.update(options, vpn.traffic);
         }
 
         // Only until the first one is managed; afterwards, from the preferences.
         this._updateOffers(managed.length > 0 ? null : vpns);
+    }
+
+    _addVpn(id) {
+        const power = new StateSwitch(on => this._try(() => this._client.setVpnOn(id, on)));
+        const traffic = new Choices();
+        traffic.connect('chosen', (_item, mode) => this._try(() => this._client.setVpnAllTraffic(id, mode === 'all')));
+        for (const row of [power, traffic]) {
+            this._vpnSection.addMenuItem(row);
+            row.set_y_expand(false);
+        }
+        const rows = {power, traffic};
+        this._vpns.set(id, rows);
+        return rows;
     }
 
     _updateOffers(vpns) {

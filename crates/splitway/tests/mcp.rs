@@ -150,6 +150,7 @@ async fn tools_are_described_and_annotated() {
         ("undo", false, false),
         ("vpn_configure", false, true),
         ("vpn_set_on", false, true),
+        ("vpn_set_traffic", false, true),
     ];
     assert_eq!(
         tools,
@@ -236,6 +237,10 @@ async fn risky_tools_need_confirmation() {
         (
             "vpn_configure",
             json!({ "vpn": "office", "managed": false }),
+        ),
+        (
+            "vpn_set_traffic",
+            json!({ "vpn": "office", "traffic": "all" }),
         ),
         ("tailscale_set_on", json!({ "on": false })),
         ("tailscale_switch", json!({ "profile": "HOME" })),

@@ -43,6 +43,10 @@ msgid "Splitway: connected"
 msgstr ""
 
 #: lib/format.js
+msgid "Splitway: all traffic goes through the VPN"
+msgstr ""
+
+#: lib/format.js
 msgid "Splitway: something needs attention"
 msgstr ""
 
@@ -151,6 +155,14 @@ msgid "The password was rejected"
 msgstr ""
 
 #: lib/format.js
+msgid "Only the chosen destinations"
+msgstr ""
+
+#: lib/format.js
+msgid "All traffic"
+msgstr ""
+
+#: lib/format.js
 #, javascript-format
 msgid "All traffic goes through %s"
 msgstr ""
@@ -195,6 +207,10 @@ msgstr ""
 
 #: lib/format.js
 msgid "There is nothing to bring back"
+msgstr ""
+
+#: lib/format.js
+msgid "Splitway does not manage that VPN"
 msgstr ""
 
 #: lib/format.js
@@ -266,6 +282,16 @@ msgid "Changed the settings of %s"
 msgstr ""
 
 #: lib/format.js
+#, javascript-format
+msgid "All traffic through %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Only the chosen destinations through %s"
+msgstr ""
+
+#: lib/format.js
 msgid "Turned on notifications"
 msgstr ""
 
@@ -300,6 +326,10 @@ msgstr ""
 
 #: lib/format.js
 msgid "AI agent"
+msgstr ""
+
+#: lib/format.js
+msgid "The network menu"
 msgstr ""
 
 #: lib/format.js
@@ -350,6 +380,12 @@ msgid "Its destinations go through it again."
 msgstr ""
 
 #: lib/format.js
+msgid ""
+"You turned it on from the system menu. Splitway can go back to the chosen "
+"destinations."
+msgstr ""
+
+#: lib/format.js
 #, javascript-format
 msgid "%s rejected the password"
 msgstr ""
@@ -368,6 +404,11 @@ msgstr ""
 
 #: lib/menu.js
 msgid "Splitway Settings"
+msgstr ""
+
+#: lib/menu.js
+#, javascript-format
+msgid "Traffic through %s: %s"
 msgstr ""
 
 #: lib/menu.js
@@ -539,11 +580,19 @@ msgid "Without it, every destination goes out directly"
 msgstr ""
 
 #: lib/prefs/vpns.js
-msgid "Use it only for chosen destinations"
+msgid "Manage with Splitway"
 msgstr ""
 
 #: lib/prefs/vpns.js
 msgid "Otherwise Splitway leaves this VPN alone"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Traffic"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Turning the VPN on from the system menu means all traffic"
 msgstr ""
 
 #: lib/prefs/vpns.js

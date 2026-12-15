@@ -1,12 +1,14 @@
 //! The tun device the DNS responder listens on.
 
-use std::{collections::BTreeSet, net::Ipv4Addr};
+use std::net::Ipv4Addr;
 
 use nix::unistd::{User, getuid};
-use splitway_core::DomainName;
 use zbus::{OwnedVariant, Variant};
 
-use crate::bus::{Section, Settings};
+use crate::{
+    DnsScope,
+    bus::{Section, Settings},
+};
 
 /// Name of both the device and its connection.
 pub const DNS_TUN: &str = "splitway0";
@@ -22,7 +24,7 @@ const MODE_TUN: u32 = 1;
 const DNS_PRIORITY: i32 = -50;
 
 /// The connection profile of the device. It is never written to disk.
-pub(crate) fn settings(domains: &BTreeSet<DomainName>) -> Result<Settings, zbus::Error> {
+pub(crate) fn settings(scope: &DnsScope) -> Result<Settings, zbus::Error> {
     let uid = getuid();
     let user = User::from_uid(uid).ok().flatten().map(|user| user.name);
     let permissions: Vec<String> = user.iter().map(|name| format!("user:{name}:")).collect();
@@ -52,7 +54,7 @@ pub(crate) fn settings(domains: &BTreeSet<DomainName>) -> Result<Settings, zbus:
                 ("method", "manual".into()),
                 ("address-data", vec![address].into()),
                 ("dns-data", vec![RESPONDER_ADDRESS.to_string()].into()),
-                ("dns-search", search(domains).into()),
+                ("dns-search", search(scope).into()),
                 ("dns-priority", DNS_PRIORITY.into()),
                 ("never-default", true.into()),
                 // Nobody else is on this link, so there is nobody to ask whether the
@@ -65,8 +67,11 @@ pub(crate) fn settings(domains: &BTreeSet<DomainName>) -> Result<Settings, zbus:
 }
 
 /// Routing-only domains: they direct queries but never complete short names.
-pub(crate) fn search(domains: &BTreeSet<DomainName>) -> Vec<String> {
-    domains.iter().map(|domain| format!("~{domain}")).collect()
+pub(crate) fn search(scope: &DnsScope) -> Vec<String> {
+    match scope {
+        DnsScope::Domains(domains) => domains.iter().map(|domain| format!("~{domain}")).collect(),
+        DnsScope::Everything => vec!["~.".to_owned()],
+    }
 }
 
 fn section<const N: usize>(values: [(&str, Variant<'_>); N]) -> Result<Section, zbus::Error> {

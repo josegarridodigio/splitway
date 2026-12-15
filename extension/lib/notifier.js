@@ -37,7 +37,7 @@ export class Notifier {
             source: this._source,
             title: text.title,
             body: text.body,
-            gicon: kind === 'vpn-back' ? this._icons.connected : this._icons.degraded,
+            gicon: this._icons[{'vpn-back': 'connected', 'all-traffic': 'everything'}[kind] ?? 'degraded'],
         });
         notification.connect('destroy', () => {
             if (this._shown.get(vpn) === notification)

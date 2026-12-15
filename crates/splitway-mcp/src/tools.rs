@@ -10,7 +10,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use splitway_api::{
     ApiError, Call, Change, Check, Client, ConfigDocument, DoctorReport, History, Options, Origin,
-    Status,
+    Status, Traffic,
 };
 
 use crate::Examine;
@@ -92,6 +92,19 @@ struct ConfigureVpn {
     connect_at_login: Option<bool>,
     /// Whether to reconnect it when it drops.
     reconnect: Option<bool>,
+    #[serde(default)]
+    dry_run: bool,
+    /// The user has agreed to the risk.
+    #[serde(default)]
+    confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ChooseTraffic {
+    /// Name or id of the VPN.
+    vpn: String,
+    /// `chosen` for the sites with a rule, `all` for everything.
+    traffic: Traffic,
     #[serde(default)]
     dry_run: bool,
     /// The user has agreed to the risk.
@@ -304,6 +317,17 @@ impl Server {
                 .await
         };
         answer(result.await)
+    }
+
+    /// Choose what goes through a VPN: only the sites with a rule, or all traffic. It takes effect
+    /// at once and can interrupt open connections, so it needs the user's agreement.
+    #[tool(
+        annotations(destructive_hint = true, idempotent_hint = true, open_world_hint = false),
+        output_schema = schema_for_output::<Change>()
+    )]
+    async fn vpn_set_traffic(&self, Parameters(p): Parameters<ChooseTraffic>) -> Answer {
+        let call = Call::SetVpnTraffic(p.vpn, p.traffic);
+        answer(change(call, options(p.dry_run, p.confirm)).await)
     }
 
     /// Turn Tailscale on or off. Turning it off needs the user's agreement.

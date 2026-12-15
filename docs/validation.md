@@ -32,6 +32,7 @@ Installed without a password on the same machine, with two listed sites.
 | Adding and removing a rule | Under 0.2 s |
 | `kill -9` on the daemon | The DNS device is back within 3 s; the site kept answering |
 | Stopping the service | Names resolve as usual |
+| Sending all traffic through the VPN, and back | 0.3 s each way, without reconnecting. Every site and every name used the VPN meanwhile, and the local network stayed reachable |
 
 It also found two defects that the tests had missed, because the simulated
 NetworkManager was kinder than the real one. Both are fixed, and the simulation

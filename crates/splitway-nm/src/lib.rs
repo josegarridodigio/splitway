@@ -115,6 +115,15 @@ pub enum NmError {
     Bus(zbus::Error),
 }
 
+/// Which names the DNS tun answers for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DnsScope {
+    /// These domains and their subdomains. With none, there is no device.
+    Domains(BTreeSet<DomainName>),
+    /// Every name that no other device claims.
+    Everything,
+}
+
 /// What Splitway needs from the system's network configuration.
 #[async_trait]
 pub trait Network: Send + Sync {
@@ -138,8 +147,8 @@ pub trait Network: Send + Sync {
         remove: &BTreeSet<IpNet>,
     ) -> Result<(), NmError>;
 
-    /// Sends the queries for these domains to the DNS tun, creating it if needed.
-    async fn ensure_dns_tun(&self, domains: &BTreeSet<DomainName>) -> Result<(), NmError>;
+    /// Sends these queries to the DNS tun, creating it if needed.
+    async fn ensure_dns_tun(&self, scope: &DnsScope) -> Result<(), NmError>;
     async fn remove_dns_tun(&self) -> Result<(), NmError>;
 
     /// Whether the DNS tun is there. It can go away without us: the user may

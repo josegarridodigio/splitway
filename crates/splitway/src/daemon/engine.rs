@@ -12,7 +12,7 @@ use std::{
 
 use futures_util::{StreamExt, stream::BoxStream};
 use splitway_core::{Config, DomainName, LocalNet, Rule, RuleId, Target, VpnId};
-use splitway_nm::{FailReason, Network, NmEvent, Physical, VpnState};
+use splitway_nm::{DnsScope, FailReason, Network, NmEvent, Physical, VpnState};
 use tokio::{
     sync::{broadcast, mpsc, watch},
     time::{Instant, sleep_until},
@@ -62,10 +62,12 @@ pub(super) struct Engine {
     pub(super) physical: Option<Physical>,
     pub(super) tailscale: Watch,
     /// The domains the DNS device has, unless it has to be set up again.
-    pub(super) domains: Option<BTreeSet<DomainName>>,
+    pub(super) domains: Option<DnsScope>,
     pub(super) removed: Option<(usize, Rule)>,
     pub(super) refused: BTreeSet<VpnId>,
     pub(super) suspended: bool,
+    /// False while the daemon looks around for the first time.
+    pub(super) started: bool,
     pub(super) awake_since: Option<Instant>,
     pub(super) sync_at: Option<Instant>,
     pub(super) refresh_names_at: Instant,
@@ -147,6 +149,7 @@ impl Engine {
             removed: None,
             refused: BTreeSet::new(),
             suspended: false,
+            started: false,
             awake_since: None,
             sync_at: None,
             refresh_names_at: now + REFRESH_NAMES,
@@ -159,6 +162,7 @@ impl Engine {
 
     async fn start(&mut self) {
         self.refresh().await;
+        self.started = true;
         let managed: Vec<VpnId> = self.managed().map(|(id, _)| id.clone()).collect();
         for id in managed {
             if let Err(error) = self.split(&id).await {
@@ -255,6 +259,9 @@ impl Engine {
             }
         }
         for id in to_connect {
+            if let Some(vpn) = self.vpns.get_mut(&id) {
+                vpn.ours = true;
+            }
             if let Err(error) = self.outside.system.network.connect(&id).await {
                 warn!(%error, "a VPN could not be connected");
             }
@@ -368,7 +375,7 @@ impl Engine {
         }
     }
 
-    fn notify(&self, notice: Notice) {
+    pub(super) fn notify(&self, notice: Notice) {
         if self.config.notifications {
             // Nobody listening is fine.
             let _ = self.out.notices.send(notice);
@@ -385,6 +392,7 @@ impl Engine {
                     return;
                 };
                 vpn.retry_at = None;
+                vpn.ours = false;
                 if reason == FailReason::Credentials {
                     vpn.auth_failed = true;
                     // Its own notice replaces the one about the outage.

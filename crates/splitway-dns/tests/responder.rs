@@ -280,3 +280,35 @@ async fn lookup_resolves_and_routes() {
     assert_eq!(found, [IpAddr::from([203, 0, 113, 1])]);
     assert_eq!(log.routed().len(), 1);
 }
+
+#[tokio::test]
+async fn with_all_traffic_every_name_uses_the_vpn_and_none_is_learned() {
+    let server = Server::start(Zone::new().with("b.example.com", address([192, 0, 2, 8]))).await;
+    let physical = Server::start(Zone::new()).await;
+    let route = Route::All {
+        upstream: Some(server.upstream()),
+        has_ipv6: false,
+    };
+    let policy = FakePolicy::new(route).physical(&physical);
+    let log = policy.log();
+    let responder = Responder::new(policy);
+    let answer = ask(&responder, "b.example.com", RecordType::A).await;
+    assert_eq!(ips(&answer), [IpAddr::from([192, 0, 2, 8])]);
+    // IPv6 would go around a VPN without it.
+    for kind in [RecordType::AAAA, RecordType::HTTPS] {
+        assert_eq!(ask(&responder, "b.example.com", kind).await.answers, []);
+    }
+    assert_eq!((server.queries(), physical.queries()), (1, 0));
+    assert_eq!(log.routed(), []);
+}
+
+#[tokio::test]
+async fn unlisted_names_keep_their_ipv6() {
+    let v6: IpAddr = "2001:db8::1".parse().unwrap();
+    let physical = Server::start(Zone::new().with("b.example.com", v6.into())).await;
+    let responder = Responder::new(FakePolicy::new(Route::Plain).physical(&physical));
+    assert_eq!(
+        ips(&ask(&responder, "b.example.com", RecordType::AAAA).await),
+        [v6]
+    );
+}

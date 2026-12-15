@@ -32,6 +32,7 @@ test('the icon sums everything up', () => {
     equal(Format.iconFor(null), 'disconnected');
     equal(icon([]), 'disconnected');
     equal(icon([vpn('healthy')]), 'connected');
+    equal(icon([{...vpn('healthy'), carries_all: true}]), 'everything');
     equal(icon([vpn('off')]), 'disconnected');
     equal(icon([vpn('connecting')]), 'disconnected');
     equal(icon([vpn('healthy'), vpn('off')]), 'degraded');
@@ -110,7 +111,7 @@ test('switches follow the state', () => {
 
 test('every error has its own text', () => {
     const codes = ['Invalid', 'Forbidden', 'Duplicate', 'UnknownVpn', 'UnknownRule', 'UnknownProfile',
-        'NothingToUndo', 'NotAllowed', 'NeedsConfirmation', 'NotRunning', 'Storage', 'Network',
+        'NothingToUndo', 'NotManaged', 'NotAllowed', 'NeedsConfirmation', 'NotRunning', 'Storage', 'Network',
         'Tailscale', 'Service', 'Internal'];
     equal(new Set(codes.map(code => Format.errorText({code}, t))).size, codes.length);
     equal(Format.errorText({code: 'New'}, t), Format.errorText({code: 'Internal'}, t));
@@ -118,7 +119,7 @@ test('every error has its own text', () => {
 
 test('every change of the history is explained', () => {
     const actions = ['rule-add', 'rule-remove', 'rule-undo', 'rule-enable', 'rule-disable', 'vpn-on', 'vpn-off',
-        'vpn-set', 'notifications-on', 'notifications-off', 'config-apply', 'tailscale-on', 'tailscale-off',
+        'vpn-set', 'traffic-all', 'traffic-chosen', 'notifications-on', 'notifications-off', 'config-apply', 'tailscale-on', 'tailscale-off',
         'tailscale-switch'];
     const titles = actions.map(action => Format.activityText({action, detail: '$& X', origin: 'mcp'}, t).title);
     equal(new Set(titles).size, actions.length);

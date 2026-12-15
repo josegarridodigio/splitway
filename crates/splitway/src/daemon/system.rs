@@ -7,7 +7,7 @@ use std::{
 
 use ipnet::IpNet;
 use splitway_core::{LocalNet, RuleSet, VpnId, effective, plan, routing_domains};
-use splitway_nm::{NmError, VpnState};
+use splitway_nm::{DnsScope, NmError, VpnState};
 use tokio::time::Instant;
 use tracing::warn;
 
@@ -40,6 +40,7 @@ impl Engine {
         let profiles = network.profiles().await?;
         self.vpns
             .retain(|id, _| profiles.iter().any(|profile| profile.id == *id));
+        let mut from_outside = Vec::new();
         for profile in profiles {
             let state = network.state(&profile.id).await?;
             let config = self
@@ -66,6 +67,9 @@ impl Engine {
                         vpn.leaving = false;
                         vpn.connect_once = false;
                         vpn.wanted = true;
+                        if self.started && vpn.config.managed && !vpn.ours {
+                            from_outside.push(profile.id.clone());
+                        }
                         self.refresh_names_at = Instant::now();
                     }
                     let applied = self.state.applied.entry(profile.id).or_default();
@@ -82,6 +86,9 @@ impl Engine {
                     vpn.pushed = theirs.copied().collect();
                 }
                 VpnState::Down => {
+                    if vpn.state != VpnState::Down {
+                        vpn.ours = false;
+                    }
                     vpn.pushed.clear();
                     vpn.leaving = false;
                     self.state.applied.remove(&profile.id);
@@ -89,6 +96,9 @@ impl Engine {
                 VpnState::Connecting | VpnState::NeedsAuth => {}
             }
             vpn.state = state;
+        }
+        for id in from_outside {
+            self.give_all_traffic(&id);
         }
         let physical = network.physical().await?;
         if self.physical.is_none() && physical.is_some() {
@@ -101,7 +111,7 @@ impl Engine {
         if self
             .domains
             .as_ref()
-            .is_some_and(|domains| !domains.is_empty())
+            .is_some_and(|scope| *scope != DnsScope::Domains(BTreeSet::new()))
             && !network.has_dns_tun().await?
         {
             self.domains = None;
@@ -162,6 +172,16 @@ impl Engine {
                 let reachable = |ip: &&IpAddr| {
                     !local.gateways.contains(*ip) && !local.vpn_servers.contains(*ip)
                 };
+                if vpn.takes_all() {
+                    if local.vpn_servers.is_empty() {
+                        // Without its own way to the server, the tunnel would
+                        // carry itself and stop working.
+                        warn!("the way to the VPN server is not known yet");
+                        refused.insert(id.clone());
+                    } else {
+                        routes.extend(everything(tunnel.has_ipv6));
+                    }
+                }
                 routes.extend(
                     tunnel
                         .dns
@@ -212,7 +232,11 @@ impl Engine {
                 rules.restore(index, rule.clone());
             }
         }
-        let domains = routing_domains(&rules);
+        let domains = if self.vpns.values().any(Vpn::takes_all) {
+            DnsScope::Everything
+        } else {
+            DnsScope::Domains(routing_domains(&rules))
+        };
         if self.domains.as_ref() == Some(&domains) {
             return;
         }
@@ -233,6 +257,11 @@ impl Engine {
             (id.clone(), VpnDns { upstream, has_ipv6 })
         });
         self.out.policy.set(Routing {
+            all: self
+                .vpns
+                .iter()
+                .find(|(_, vpn)| vpn.takes_all())
+                .map(|(id, _)| id.clone()),
             rules: self.config.rules.clone(),
             vpns: vpns.collect(),
             physical: self
@@ -241,4 +270,15 @@ impl Engine {
                 .and_then(|p| upstream(&p.interface, &p.dns)),
         });
     }
+}
+
+/// Two halves instead of one default route: they win over the one of the
+/// physical connection without touching it.
+fn everything(with_ipv6: bool) -> impl Iterator<Item = IpNet> {
+    let halves: &[&str] = if with_ipv6 {
+        &["0.0.0.0/1", "128.0.0.0/1", "::/1", "8000::/1"]
+    } else {
+        &["0.0.0.0/1", "128.0.0.0/1"]
+    };
+    halves.iter().filter_map(|half| half.parse().ok())
 }

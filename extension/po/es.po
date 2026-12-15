@@ -29,8 +29,7 @@ msgstr "Añadir por %s"
 
 #: lib/adder.js
 msgid "Added. It overlaps your local network, which keeps its own addresses"
-msgstr ""
-"Añadido. Se solapa con tu red local, que conserva sus propias direcciones"
+msgstr "Añadido. Se solapa con tu red local, que conserva sus propias direcciones"
 
 #: lib/format.js lib/menu.js lib/prefs/common.js
 msgid "Splitway is not running"
@@ -39,6 +38,10 @@ msgstr "Splitway no está en marcha"
 #: lib/format.js
 msgid "Splitway: connected"
 msgstr "Splitway: conectado"
+
+#: lib/format.js
+msgid "Splitway: all traffic goes through the VPN"
+msgstr "Splitway: todo el tráfico va por la VPN"
 
 #: lib/format.js
 msgid "Splitway: something needs attention"
@@ -149,6 +152,14 @@ msgid "The password was rejected"
 msgstr "La contraseña ha sido rechazada"
 
 #: lib/format.js
+msgid "Only the chosen destinations"
+msgstr "Solo los destinos elegidos"
+
+#: lib/format.js
+msgid "All traffic"
+msgstr "Todo el tráfico"
+
+#: lib/format.js
 #, javascript-format
 msgid "All traffic goes through %s"
 msgstr "Todo el tráfico va por %s"
@@ -169,8 +180,7 @@ msgstr "Conectado"
 
 #: lib/format.js
 msgid "Write an address, a range, a domain or a wildcard such as *.example.com"
-msgstr ""
-"Escribe una dirección, un rango, un dominio o un comodín como *.example.com"
+msgstr "Escribe una dirección, un rango, un dominio o un comodín como *.example.com"
 
 #: lib/format.js
 msgid "That destination has to stay on the local network"
@@ -195,6 +205,10 @@ msgstr "Ese perfil de Tailscale ya no existe"
 #: lib/format.js
 msgid "There is nothing to bring back"
 msgstr "No hay nada que recuperar"
+
+#: lib/format.js
+msgid "Splitway does not manage that VPN"
+msgstr "Splitway no gestiona esa VPN"
 
 #: lib/format.js
 msgid "Your user may not control Tailscale"
@@ -265,6 +279,16 @@ msgid "Changed the settings of %s"
 msgstr "Cambiados los ajustes de %s"
 
 #: lib/format.js
+#, javascript-format
+msgid "All traffic through %s"
+msgstr "Todo el tráfico por %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Only the chosen destinations through %s"
+msgstr "Solo los destinos elegidos por %s"
+
+#: lib/format.js
 msgid "Turned on notifications"
 msgstr "Activadas las notificaciones"
 
@@ -300,6 +324,10 @@ msgstr "Línea de comandos"
 #: lib/format.js
 msgid "AI agent"
 msgstr "Agente de IA"
+
+#: lib/format.js
+msgid "The network menu"
+msgstr "El menú de red"
 
 #: lib/format.js
 msgid "Another program"
@@ -349,6 +377,10 @@ msgid "Its destinations go through it again."
 msgstr "Sus destinos vuelven a ir por ella."
 
 #: lib/format.js
+msgid "You turned it on from the system menu. Splitway can go back to the chosen destinations."
+msgstr "La has activado desde el menú del sistema. En Splitway puedes volver a los destinos elegidos."
+
+#: lib/format.js
 #, javascript-format
 msgid "%s rejected the password"
 msgstr "%s ha rechazado la contraseña"
@@ -370,6 +402,11 @@ msgid "Splitway Settings"
 msgstr "Ajustes de Splitway"
 
 #: lib/menu.js
+#, javascript-format
+msgid "Traffic through %s: %s"
+msgstr "Tráfico por %s: %s"
+
+#: lib/menu.js
 msgid "Add a VPN in GNOME Settings to begin"
 msgstr "Añade una VPN en la Configuración de GNOME para empezar"
 
@@ -384,12 +421,8 @@ msgid "Use %s only for chosen sites?"
 msgstr "¿Usar %s solo para los sitios elegidos?"
 
 #: lib/menu.js lib/prefs/vpns.js
-msgid ""
-"Splitway will stop this VPN from carrying all traffic and reconnect it. You "
-"can undo this in Settings."
-msgstr ""
-"Splitway hará que esta VPN deje de llevar todo el tráfico y la reconectará. "
-"Puedes deshacerlo en los ajustes."
+msgid "Splitway will stop this VPN from carrying all traffic and reconnect it. You can undo this in Settings."
+msgstr "Splitway hará que esta VPN deje de llevar todo el tráfico y la reconectará. Puedes deshacerlo en los ajustes."
 
 #: lib/menu.js lib/prefs/vpns.js
 msgid "Continue"
@@ -425,12 +458,8 @@ msgid "Latest changes"
 msgstr "Últimos cambios"
 
 #: lib/prefs/activity.js
-msgid ""
-"What changed in Splitway, and whether it was you, the command line or an AI "
-"agent."
-msgstr ""
-"Qué ha cambiado en Splitway y si has sido tú, la línea de comandos o un "
-"agente de IA."
+msgid "What changed in Splitway, and whether it was you, the command line or an AI agent."
+msgstr "Qué ha cambiado en Splitway y si has sido tú, la línea de comandos o un agente de IA."
 
 #: lib/prefs/activity.js
 msgid "No changes yet"
@@ -449,12 +478,8 @@ msgid "Add a destination"
 msgstr "Añadir un destino"
 
 #: lib/prefs/destinations.js
-msgid ""
-"A domain, a wildcard such as *.example.com, an address or a range. You can "
-"paste a link."
-msgstr ""
-"Un dominio, un comodín como *.example.com, una dirección o un rango. Puedes "
-"pegar un enlace."
+msgid "A domain, a wildcard such as *.example.com, an address or a range. You can paste a link."
+msgstr "Un dominio, un comodín como *.example.com, una dirección o un rango. Puedes pegar un enlace."
 
 #: lib/prefs/destinations.js
 msgid "Domain or address"
@@ -469,10 +494,8 @@ msgid "Destinations that use a VPN"
 msgstr "Destinos que usan una VPN"
 
 #: lib/prefs/destinations.js
-msgid ""
-"Everything else goes out directly. The first of two equal destinations wins."
-msgstr ""
-"Todo lo demás sale directo. Entre dos destinos iguales, gana el primero."
+msgid "Everything else goes out directly. The first of two equal destinations wins."
+msgstr "Todo lo demás sale directo. Entre dos destinos iguales, gana el primero."
 
 #: lib/prefs/destinations.js
 msgid "Everything goes out directly."
@@ -545,12 +568,20 @@ msgid "Without it, every destination goes out directly"
 msgstr "Sin esto, todos los destinos salen directos"
 
 #: lib/prefs/vpns.js
-msgid "Use it only for chosen destinations"
-msgstr "Usarla solo para los destinos elegidos"
+msgid "Manage with Splitway"
+msgstr "Gestionar con Splitway"
 
 #: lib/prefs/vpns.js
 msgid "Otherwise Splitway leaves this VPN alone"
 msgstr "Si no, Splitway no toca esta VPN"
+
+#: lib/prefs/vpns.js
+msgid "Traffic"
+msgstr "Tráfico"
+
+#: lib/prefs/vpns.js
+msgid "Turning the VPN on from the system menu means all traffic"
+msgstr "Activar la VPN desde el menú del sistema envía todo el tráfico"
 
 #: lib/prefs/vpns.js
 msgid "Connect at login"
@@ -570,12 +601,8 @@ msgid "Stop managing %s?"
 msgstr "¿Dejar de gestionar %s?"
 
 #: lib/prefs/vpns.js
-msgid ""
-"It gets its original settings back. If it carried all traffic before, it "
-"will again. It reconnects now."
-msgstr ""
-"Recupera sus ajustes originales. Si antes llevaba todo el tráfico, volverá a "
-"hacerlo. Se reconecta ahora."
+msgid "It gets its original settings back. If it carried all traffic before, it will again. It reconnects now."
+msgstr "Recupera sus ajustes originales. Si antes llevaba todo el tráfico, volverá a hacerlo. Se reconecta ahora."
 
 #: lib/prefs/vpns.js
 msgid "Stop managing"
@@ -592,3 +619,6 @@ msgstr "Añadir o editar VPN en la Configuración de GNOME"
 #: lib/rules.js
 msgid "Everything goes out directly"
 msgstr "Todo sale directo"
+
+#~ msgid "Use it only for chosen destinations"
+#~ msgstr "Usarla solo para los destinos elegidos"

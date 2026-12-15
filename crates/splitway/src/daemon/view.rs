@@ -10,6 +10,7 @@ use tokio::time::Instant;
 use super::{
     RuleState, RuleView, Snapshot, VpnView,
     engine::{Engine, REPAIR, SETTLE},
+    vpn::Vpn,
 };
 
 impl Engine {
@@ -38,6 +39,7 @@ impl Engine {
             name: vpn.name.clone(),
             config: vpn.config,
             health: vpn.view(),
+            carries_all: vpn.takes_all() && self.carries_all(vpn),
             interface: vpn.tunnel().map(|tunnel| tunnel.interface.clone()),
             pushed: vpn.pushed.clone(),
         });
@@ -55,6 +57,17 @@ impl Engine {
             changed
         });
         self.repair(&broken);
+    }
+
+    /// Asks the kernel about one address of each half of the internet.
+    fn carries_all(&self, vpn: &Vpn) -> bool {
+        let halves = [IpAddr::from([1, 1, 1, 1]), IpAddr::from([129, 0, 0, 1])];
+        vpn.tunnel().is_some_and(|tunnel| {
+            halves.iter().all(|ip| {
+                let interface = self.outside.system.kernel.route_interface(*ip);
+                interface.is_ok_and(|interface| interface == tunnel.interface)
+            })
+        })
     }
 
     /// Puts back routes the kernel no longer has.

@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use ipnet::IpNet;
 use serde::Serialize;
 use splitway_api::{Activity, Cause, Origin};
-use splitway_core::{Config, DomainName, RuleId, VpnConfig, VpnId, Warning};
+use splitway_core::{Config, DomainName, RuleId, Traffic, VpnConfig, VpnId, Warning};
 use splitway_dns::Upstream;
 use splitway_nm::Network;
 use splitway_tailscale::{Tailscale, TsError, TsProfileId, TsStatus};
@@ -43,6 +43,7 @@ pub enum Command {
     SetRuleEnabled(RuleId, bool),
     SetVpnOn(VpnId, bool),
     SetVpnConfig(VpnId, VpnConfig),
+    SetVpnTraffic(VpnId, Traffic),
     SetNotifications(bool),
     SetTailscaleOn(bool),
     SwitchTailscale(TsProfileId),
@@ -88,6 +89,8 @@ pub enum CommandError {
     Duplicate(String),
     #[error("there is no such VPN")]
     UnknownVpn,
+    #[error("Splitway does not manage this VPN")]
+    NotManaged,
     #[error("there is no such rule")]
     UnknownRule,
     #[error("there is no removed rule to bring back")]
@@ -146,6 +149,8 @@ pub struct VpnView {
     #[serde(flatten)]
     pub config: VpnConfig,
     pub health: VpnHealth,
+    /// The kernel confirmed that all traffic goes through it.
+    pub carries_all: bool,
     pub interface: Option<String>,
     /// Routes the server asked for: they use this VPN without any rule.
     pub pushed: Vec<IpNet>,
@@ -183,6 +188,8 @@ pub enum Notice {
     VpnLost(String),
     VpnBack(String),
     AuthFailed(String),
+    /// Someone connected it from outside, so now it carries all traffic.
+    AllTraffic(String),
 }
 
 /// DNS work the daemon starts by itself.

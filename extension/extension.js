@@ -26,6 +26,7 @@ export default class SplitwayExtension extends Extension {
         const icon = name => Gio.icon_new_for_string(`${this.path}/icons/splitway-${name}-symbolic.svg`);
         const icons = {
             connected: icon('connected'),
+            everything: icon('everything'),
             degraded: icon('degraded'),
             disconnected: icon('disconnected'),
         };

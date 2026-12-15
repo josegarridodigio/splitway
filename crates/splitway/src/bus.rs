@@ -8,7 +8,7 @@ use splitway_api::{
     RuleDocument, RuleState, Status, Tailscale, TailscaleProfile, TailscaleState, Vpn, VpnDocument,
     VpnHealth,
 };
-use splitway_core::{RuleId, VpnConfig, VpnId, Warning};
+use splitway_core::{RuleId, Traffic, VpnConfig, VpnId, Warning};
 use splitway_tailscale::{TsProfileId, TsState, TsStatus};
 use tokio::sync::broadcast::error::RecvError;
 use zbus::{
@@ -34,6 +34,7 @@ enum BusError {
     UnknownRule(String),
     UnknownProfile(String),
     NothingToUndo(String),
+    NotManaged(String),
     NotAllowed(String),
     NeedsConfirmation(String),
     NotRunning(String),
@@ -51,6 +52,7 @@ impl CommandError {
             Self::Forbidden(_) => ErrorCode::Forbidden,
             Self::Duplicate(_) => ErrorCode::Duplicate,
             Self::UnknownVpn => ErrorCode::UnknownVpn,
+            Self::NotManaged => ErrorCode::NotManaged,
             Self::UnknownRule => ErrorCode::UnknownRule,
             Self::UnknownProfile => ErrorCode::UnknownProfile,
             Self::NothingToUndo => ErrorCode::NothingToUndo,
@@ -75,6 +77,7 @@ impl From<CommandError> for BusError {
             ErrorCode::UnknownRule => Self::UnknownRule(text),
             ErrorCode::UnknownProfile => Self::UnknownProfile(text),
             ErrorCode::NothingToUndo => Self::NothingToUndo(text),
+            ErrorCode::NotManaged => Self::NotManaged(text),
             ErrorCode::NotAllowed => Self::NotAllowed(text),
             ErrorCode::NeedsConfirmation => Self::NeedsConfirmation(text),
             ErrorCode::NotRunning => Self::NotRunning(text),
@@ -157,12 +160,34 @@ impl Service {
         options: Options,
     ) -> Result<String, BusError> {
         let vpn = self.vpn(&vpn)?;
+        let current = self.handle.snapshot();
+        let current = current
+            .borrow()
+            .vpns
+            .iter()
+            .find(|v| v.id == vpn)
+            .map(|v| v.config.traffic);
+        // Leaving it alone also ends carrying everything.
+        let traffic = current.filter(|_| managed).unwrap_or_default();
         let config = VpnConfig {
             managed,
             connect_at_login,
             reconnect,
+            traffic,
         };
         self.change(Command::SetVpnConfig(vpn, config), &options)
+            .await
+    }
+
+    async fn set_vpn_all_traffic(
+        &self,
+        vpn: String,
+        all: bool,
+        options: Options,
+    ) -> Result<String, BusError> {
+        let vpn = self.vpn(&vpn)?;
+        let traffic = if all { Traffic::All } else { Traffic::Chosen };
+        self.change(Command::SetVpnTraffic(vpn, traffic), &options)
             .await
     }
 
@@ -202,14 +227,20 @@ impl Service {
             managed,
             connect_at_login,
             reconnect,
+            traffic,
         } in document.vpns
         {
+            let traffic = match traffic {
+                splitway_api::Traffic::All if managed => Traffic::All,
+                _ => Traffic::Chosen,
+            };
             vpns.push((
                 self.vpn(&vpn)?,
                 VpnConfig {
                     managed,
                     connect_at_login,
                     reconnect,
+                    traffic,
                 },
             ));
         }
@@ -228,7 +259,7 @@ impl Service {
     #[zbus(signal)]
     async fn state_changed(emitter: &SignalEmitter<'_>, state: &str) -> zbus::Result<()>;
 
-    /// `kind` is `vpn-lost`, `vpn-back` or `auth-failed`.
+    /// `kind` is `vpn-lost`, `vpn-back`, `auth-failed` or `all-traffic`.
     #[zbus(signal)]
     async fn notice(emitter: &SignalEmitter<'_>, kind: &str, vpn: &str) -> zbus::Result<()>;
 }
@@ -341,6 +372,8 @@ pub fn status(snapshot: &Snapshot) -> Status {
         managed: vpn.config.managed,
         connect_at_login: vpn.config.connect_at_login,
         reconnect: vpn.config.reconnect,
+        traffic: traffic(vpn.config.traffic),
+        carries_all: vpn.carries_all,
         health: match vpn.health {
             daemon::VpnHealth::Off => VpnHealth::Off,
             daemon::VpnHealth::Connecting => VpnHealth::Connecting,
@@ -361,6 +394,13 @@ pub fn status(snapshot: &Snapshot) -> Status {
         direct_interface: snapshot.direct_interface.clone(),
         notifications: snapshot.notifications,
         can_undo: snapshot.can_undo,
+    }
+}
+
+fn traffic(traffic: Traffic) -> splitway_api::Traffic {
+    match traffic {
+        Traffic::All => splitway_api::Traffic::All,
+        Traffic::Chosen => splitway_api::Traffic::Chosen,
     }
 }
 
@@ -405,6 +445,7 @@ fn export(snapshot: &Snapshot) -> ConfigDocument {
                 managed: vpn.config.managed,
                 connect_at_login: vpn.config.connect_at_login,
                 reconnect: vpn.config.reconnect,
+                traffic: traffic(vpn.config.traffic),
             })
             .collect(),
         rules: snapshot
@@ -470,6 +511,7 @@ pub async fn serve(connection: &Connection, handle: Handle) -> zbus::Result<()> 
                 Ok(Notice::VpnLost(vpn)) => ("vpn-lost", vpn),
                 Ok(Notice::VpnBack(vpn)) => ("vpn-back", vpn),
                 Ok(Notice::AuthFailed(vpn)) => ("auth-failed", vpn),
+                Ok(Notice::AllTraffic(vpn)) => ("all-traffic", vpn),
                 Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
             };

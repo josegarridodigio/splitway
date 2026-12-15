@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   VPN and everything else directly, without an administrator password.
 - Direct fallback with a notice when a VPN drops or stops answering, and
   reconnection by itself.
+- Each VPN carries the chosen destinations or all traffic, changed at once and
+  without reconnecting. Turning it on from the system's menu means all traffic.
 - Tailscale beside it: state, several profiles, and rules it would take first.
 - `splitway` command with JSON output, rehearsals and stable exit codes.
 - MCP server and agent plugin, with the same checks and answers as the command

@@ -1,7 +1,7 @@
 # Splitway design
 
 Status: approved on 2026-12-15. Amended the same day: Tailscale with several
-profiles, and full control by AI agents.
+profiles, full control by AI agents, and a choice of traffic for each VPN.
 
 ## Intent
 
@@ -126,6 +126,17 @@ Cargo workspace, mirroring Sluice:
 - Managing a VPN sets `never-default` for IPv4 and IPv6 on its saved profile.
   The original values are recorded and restored by `cleanup` or when the VPN is
   no longer managed. The user confirms this once, because it reconnects the VPN.
+- A managed VPN carries either the chosen destinations or all traffic. The
+  choice is made in the menu, takes effect without reconnecting and is
+  remembered. At most one VPN carries everything.
+- Connecting a managed VPN from the system's own menu means "all traffic",
+  because that is what it means without Splitway. The user is told, and the icon
+  and the menu show it. Connections that Splitway starts keep the last choice.
+- All traffic is two halves, `0.0.0.0/1` and `128.0.0.0/1`, which win over the
+  physical default route without touching it. They are not added while the way
+  to the VPN server is unknown, or the tunnel would carry itself. All names that
+  no other device claims then go to the responder, and from it to the VPN.
+- If the VPN stops answering, all traffic goes out directly, like any rule.
 - If enabled, the daemon connects at login and reconnects with backoff (5 s
   doubling to 5 min). Turning a VPN off by hand pauses this until it is turned
   on by hand or the next login.
@@ -269,6 +280,8 @@ builds with checksums.
 
 - Routing is by IP: sites sharing an address with a listed domain also use the
   VPN.
+- With all traffic on a VPN without IPv6, names give no IPv6 address, but a
+  program that already has one can still go around the VPN.
 - Applications with their own encrypted DNS bypass the responder: wildcards do
   not see them, and exact domains work only if both resolve to the same address.
 - Tailscale's `switch` command is marked alpha by its authors. If its output

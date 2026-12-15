@@ -49,6 +49,10 @@ When a VPN is down and another one carries a wider range, the range is split so
 that the destination goes out directly. The pieces are narrower than the range
 was, so they also leave out every other VPN's routes inside it.
 
+For all traffic the daemon adds two halves of the internet instead of touching
+the default route. NetworkManager pins the way to the VPN server with a host
+route; without it the halves are not added.
+
 ## DNS
 
 systemd-resolved sends the listed domains to `198.18.53.2`, an address behind a

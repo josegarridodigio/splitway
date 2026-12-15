@@ -7,11 +7,13 @@
 use std::time::SystemTime;
 
 use splitway_api::{Activity, Origin};
-use splitway_core::{Config, Rule, RuleError, RuleId, Target, VpnConfig, VpnId};
+use splitway_core::{Config, Rule, RuleError, RuleId, Target, Traffic, VpnConfig, VpnId};
 use splitway_nm::{NmError, SavedProfile, VpnState};
 use tracing::warn;
 
-use super::{Command, CommandError, Outcome, Reply, Request, engine::Engine, tailscale::Action};
+use super::{
+    Command, CommandError, Notice, Outcome, Reply, Request, engine::Engine, tailscale::Action,
+};
 
 const MAX_HISTORY: usize = 50;
 
@@ -182,21 +184,7 @@ impl Engine {
                 };
                 Ok(Plan::new(effect, "rule-remove", detail).about(id))
             }
-            Command::UndoRemove => {
-                let (index, rule) = self.removed.clone().ok_or(CommandError::NothingToUndo)?;
-                if self.config.rules.iter().any(|r| r.target == rule.target) {
-                    return Err(CommandError::Duplicate(rule.target.to_string()));
-                }
-                let (id, detail) = (rule.id, self.describe(&rule));
-                let mut config = self.config.clone();
-                config.rules.restore(index, rule);
-                let effect = Effect::Configure {
-                    config: config.into(),
-                    removed: Removed::Clear,
-                    resolve: vec![id],
-                };
-                Ok(Plan::new(effect, "rule-undo", detail).about(id))
-            }
+            Command::UndoRemove => self.plan_undo(),
             Command::SetRuleEnabled(id, enabled) => {
                 let rule = self.config.rules.iter().find(|rule| rule.id == id);
                 let rule = rule.ok_or(CommandError::UnknownRule)?;
@@ -245,6 +233,7 @@ impl Engine {
                 config.vpns.insert(id, to);
                 Ok(self.plan_config(config, "vpn-set", detail))
             }
+            Command::SetVpnTraffic(id, traffic) => self.plan_traffic(&id, traffic),
             Command::SetNotifications(notifications) => {
                 let action = if notifications {
                     "notifications-on"
@@ -269,6 +258,71 @@ impl Engine {
                 Ok(Plan::new(Effect::Tailscale(action), name, detail).risking(risk))
             }
         }
+    }
+
+    fn plan_undo(&self) -> Result<Plan, CommandError> {
+        let (index, rule) = self.removed.clone().ok_or(CommandError::NothingToUndo)?;
+        if self.config.rules.iter().any(|r| r.target == rule.target) {
+            return Err(CommandError::Duplicate(rule.target.to_string()));
+        }
+        let (id, detail) = (rule.id, self.describe(&rule));
+        let mut config = self.config.clone();
+        config.rules.restore(index, rule);
+        let effect = Effect::Configure {
+            config: config.into(),
+            removed: Removed::Clear,
+            resolve: vec![id],
+        };
+        Ok(Plan::new(effect, "rule-undo", detail).about(id))
+    }
+
+    fn plan_traffic(&self, id: &VpnId, traffic: Traffic) -> Result<Plan, CommandError> {
+        let vpn = self.vpns.get(id).ok_or(CommandError::UnknownVpn)?;
+        if !vpn.config.managed {
+            return Err(CommandError::NotManaged);
+        }
+        let action = match traffic {
+            Traffic::All => "traffic-all",
+            Traffic::Chosen => "traffic-chosen",
+        };
+        let plan = self.plan_config(self.with_traffic(id, traffic), action, vpn.name.clone());
+        let moves = plan.effect.is_some() && vpn.tunnel().is_some();
+        Ok(plan.risking(moves.then(|| "it can interrupt every open connection".to_owned())))
+    }
+
+    /// The configuration with this traffic for a VPN. Only one carries it all.
+    fn with_traffic(&self, id: &VpnId, traffic: Traffic) -> Config {
+        let mut config = self.config.clone();
+        if traffic == Traffic::All {
+            for other in config.vpns.values_mut() {
+                other.traffic = Traffic::Chosen;
+            }
+        }
+        config.vpns.entry(id.clone()).or_default().traffic = traffic;
+        config
+    }
+
+    /// Someone connected a VPN from the system's menu, where it means "use it
+    /// for everything".
+    pub(super) fn give_all_traffic(&mut self, id: &VpnId) {
+        let config = self.with_traffic(id, Traffic::All);
+        if self.same_config(&config) {
+            return;
+        }
+        if let Err(error) = config.save(&self.paths.config) {
+            warn!(%error, "the change of traffic will not be remembered");
+        }
+        self.config = config;
+        for (id, vpn) in &mut self.vpns {
+            vpn.config = self.config.vpns.get(id).copied().unwrap_or_default();
+        }
+        let name = self.vpns.get(id).map_or_default(|vpn| vpn.name.clone());
+        self.record(Note {
+            origin: Origin::System,
+            action: "traffic-all",
+            detail: name.clone(),
+        });
+        self.notify(Notice::AllTraffic(name));
     }
 
     fn describe(&self, rule: &Rule) -> String {
@@ -331,6 +385,14 @@ impl Engine {
         }
         let replaced = self.config.rules.replaced(parsed, &self.local());
         let (rules, warnings) = replaced.map_err(|(target, e)| refuse(&target.to_string(), &e))?;
+        let all = vpns
+            .iter()
+            .filter(|(_, vpn)| vpn.traffic == Traffic::All)
+            .count();
+        if all > 1 {
+            let reason = "only one VPN can carry all traffic";
+            return Err(CommandError::Invalid(reason.to_owned()));
+        }
         let config = Config {
             rules,
             vpns: vpns.into_iter().collect(),

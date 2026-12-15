@@ -9,7 +9,7 @@ use zbus::{Connection, DynamicType, MatchRule, MessageStream, Variant, message};
 
 use crate::{
     ApiError, BUS_NAME, Change, Check, ConfigDocument, ErrorCode, History, INTERFACE, OBJECT,
-    Origin, Status,
+    Origin, Status, Traffic,
 };
 
 /// How a change is asked for.
@@ -39,6 +39,7 @@ pub enum Call {
         connect_at_login: bool,
         reconnect: bool,
     },
+    SetVpnTraffic(String, Traffic),
     SetNotifications(bool),
     SetTailscaleOn(bool),
     SwitchTailscale(String),
@@ -132,6 +133,10 @@ impl Client {
             } => {
                 let body = (vpn, managed, connect_at_login, reconnect, o);
                 self.call("SetVpnConfig", &body).await
+            }
+            Call::SetVpnTraffic(vpn, traffic) => {
+                let all = traffic == Traffic::All;
+                self.call("SetVpnAllTraffic", &(vpn, all, o)).await
             }
             Call::SetNotifications(on) => self.call("SetNotifications", &(on, o)).await,
             Call::SetTailscaleOn(on) => self.call("SetTailscaleOn", &(on, o)).await,

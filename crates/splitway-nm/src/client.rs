@@ -11,13 +11,13 @@ use futures_util::{
     stream::{self, BoxStream},
 };
 use ipnet::IpNet;
-use splitway_core::{DomainName, LocalNet, VpnId};
+use splitway_core::{LocalNet, VpnId};
 use tracing::debug;
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedObjectPath, Variant, message};
 
 use crate::{
-    DNS_TUN, FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel, VpnProfile,
-    VpnState,
+    DNS_TUN, DnsScope, FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel,
+    VpnProfile, VpnState,
     bus::{Bus, NM, NOTHING, ROOT, Section, Settings, read},
     profile::set_never_default,
     reapply::{edit_routes, entry_net},
@@ -390,13 +390,13 @@ impl Network for NetworkManager {
         .await
     }
 
-    async fn ensure_dns_tun(&self, domains: &BTreeSet<DomainName>) -> Result<(), NmError> {
-        if domains.is_empty() {
+    async fn ensure_dns_tun(&self, scope: &DnsScope) -> Result<(), NmError> {
+        if *scope == DnsScope::Domains(BTreeSet::new()) {
             return self.remove_dns_tun().await;
         }
         let profiles = self.dns_tun_profiles().await?;
         if let ([_], Some(device)) = (&profiles[..], self.dns_tun_device().await?) {
-            let search = tun::search(domains);
+            let search = tun::search(scope);
             let (applied, _) = self.applied(device.as_str()).await?;
             let current: Option<Vec<String>> = applied
                 .get("ipv4")
@@ -416,7 +416,7 @@ impl Network for NetworkManager {
                 .await;
         }
         self.remove_dns_tun().await?;
-        let settings = tun::settings(domains)?;
+        let settings = tun::settings(scope)?;
         let profile: OwnedObjectPath = self
             .bus
             .call(SETTINGS, SETTINGS_IFACE, "AddConnectionUnsaved", &settings)
