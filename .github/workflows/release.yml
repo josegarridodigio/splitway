@@ -92,6 +92,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
+          # Not the pictures of the menu, which are kept in the same run.
+          pattern: "*-linux-musl"
           merge-multiple: true
       - uses: ./.github/actions/packages
         with:
