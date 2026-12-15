@@ -1,0 +1,408 @@
+//! The client against a NetworkManager on a private bus.
+
+mod support;
+
+use std::{
+    collections::{BTreeSet, HashMap},
+    time::Duration,
+};
+
+use futures_util::{StreamExt, stream::BoxStream};
+use ipnet::IpNet;
+use splitway_core::{DomainName, VpnId};
+use splitway_nm::{
+    FailReason, Network, NetworkManager, NmError, NmEvent, SavedProfile, Tunnel, VpnState,
+};
+use support::{Fake, OFFICE, Settings, address, entries, path, value};
+use tokio::time::timeout;
+use zbus::OwnedVariant;
+
+fn office() -> VpnId {
+    VpnId(OFFICE.into())
+}
+
+fn nets(list: &[&str]) -> BTreeSet<IpNet> {
+    list.iter().map(|n| n.parse().unwrap()).collect()
+}
+
+fn domains(list: &[&str]) -> BTreeSet<DomainName> {
+    list.iter().map(|n| n.parse().unwrap()).collect()
+}
+
+async fn tunnel(nm: &NetworkManager) -> Tunnel {
+    match nm.state(&office()).await.unwrap() {
+        VpnState::Up(tunnel) => tunnel,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn applied_routes(fake: &Fake) -> BTreeSet<IpNet> {
+    let settings = fake.world().applied[path("Devices/2").as_str()].0.clone();
+    let routes: Vec<HashMap<String, OwnedVariant>> =
+        settings["ipv4"]["route-data"].clone().try_into().unwrap();
+    let net = |r: &HashMap<String, OwnedVariant>| {
+        let dest = String::try_from(r["dest"].clone()).unwrap();
+        format!("{dest}/{}", u32::try_from(&*r["prefix"]).unwrap())
+            .parse()
+            .unwrap()
+    };
+    routes.iter().map(net).collect()
+}
+
+fn office_settings(fake: &Fake) -> Settings {
+    fake.world().profiles[path("Settings/2").as_str()].clone()
+}
+
+async fn next(events: &mut BoxStream<'static, NmEvent>) -> NmEvent {
+    timeout(Duration::from_secs(5), events.next())
+        .await
+        .expect("an event")
+        .unwrap()
+}
+
+#[tokio::test]
+async fn lists_only_vpn_profiles() {
+    let (_fake, nm) = Fake::start().await;
+    let profiles = nm.profiles().await.unwrap();
+    assert_eq!(
+        profiles
+            .iter()
+            .map(|p| (p.name.as_str(), &p.id))
+            .collect::<Vec<_>>(),
+        [("Office", &office())]
+    );
+}
+
+#[tokio::test]
+async fn states_follow_networkmanager() {
+    let (fake, nm) = Fake::start().await;
+    assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Down);
+    for (code, expected) in [
+        (1, VpnState::Connecting),
+        (2, VpnState::NeedsAuth),
+        (4, VpnState::Connecting),
+        (7, VpnState::Down),
+    ] {
+        fake.world().office_is(code, false);
+        assert_eq!(nm.state(&office()).await.unwrap(), expected, "code {code}");
+    }
+    fake.world().office_is(5, false);
+    let expected = Tunnel {
+        device: path("Devices/2").to_string(),
+        interface: "tun0".into(),
+        dns: vec!["198.51.100.129".parse().unwrap()],
+        has_ipv6: false,
+        pushed: vec!["203.0.113.128/25".parse().unwrap()],
+    };
+    assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Up(expected));
+    // The device shows up a moment after the VPN says it is connected.
+    fake.world().paths("", "Devices", &["Devices/1"]);
+    assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Connecting);
+}
+
+#[tokio::test]
+async fn physical_is_found_behind_a_full_tunnel() {
+    let (fake, nm) = Fake::start().await;
+    for up in [false, true] {
+        if up {
+            fake.world().office_is(5, true);
+        }
+        let physical = nm.physical().await.unwrap().unwrap();
+        assert_eq!(physical.interface, "eth0");
+        assert_eq!(physical.dns, [std::net::IpAddr::from([192, 0, 2, 53])]);
+        assert_eq!(
+            physical.local.gateways,
+            [std::net::IpAddr::from([192, 0, 2, 1])]
+        );
+        assert_eq!(
+            physical.local.vpn_servers,
+            [std::net::IpAddr::from([203, 0, 113, 9])]
+        );
+        assert_eq!(
+            physical
+                .local
+                .subnets
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>(),
+            nets(&["192.0.2.0/24", "198.51.100.0/25"])
+        );
+    }
+    fake.world().set(
+        "",
+        "PrimaryConnection",
+        value(zbus::OwnedObjectPath::try_from("/").unwrap()),
+    );
+    assert_eq!(nm.physical().await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn reapply_keeps_foreign_routes() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().office_is(5, false);
+    let tunnel = tunnel(&nm).await;
+    nm.apply_routes(
+        &tunnel,
+        &nets(&["203.0.113.7/32", "203.0.113.8/32"]),
+        &nets(&[]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        applied_routes(&fake),
+        nets(&["203.0.113.128/25", "203.0.113.7/32", "203.0.113.8/32"])
+    );
+    nm.apply_routes(
+        &tunnel,
+        &nets(&["203.0.113.8/32"]),
+        &nets(&["203.0.113.7/32"]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        applied_routes(&fake),
+        nets(&["203.0.113.128/25", "203.0.113.8/32"])
+    );
+}
+
+#[tokio::test]
+async fn reapply_clears_gateway_and_sets_never_default() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().office_is(5, false);
+    nm.apply_routes(&tunnel(&nm).await, &nets(&["203.0.113.7/32"]), &nets(&[]))
+        .await
+        .unwrap();
+    let (settings, _) = fake.world().applied[path("Devices/2").as_str()].clone();
+    let ipv4 = &settings["ipv4"];
+    assert_eq!(ipv4["never-default"], value(true));
+    // The deprecated forms would override the ones we changed.
+    for key in ["gateway", "routes", "addresses"] {
+        assert!(!ipv4.contains_key(key), "{key} is still there");
+    }
+    assert_eq!(
+        ipv4["address-data"],
+        entries(&[&address("198.51.100.200", 32)])
+    );
+    assert_eq!(settings["connection"]["id"], value("tun0"));
+}
+
+#[tokio::test]
+async fn nothing_to_change_makes_no_call() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().office_is(5, false);
+    nm.apply_routes(&tunnel(&nm).await, &nets(&[]), &nets(&[]))
+        .await
+        .unwrap();
+    assert_eq!(fake.world().calls, [""; 0]);
+}
+
+#[tokio::test]
+async fn version_mismatch_is_retried() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().office_is(5, false);
+    let tunnel = tunnel(&nm).await;
+    fake.world().races = 1;
+    nm.apply_routes(&tunnel, &nets(&["203.0.113.7/32"]), &nets(&[]))
+        .await
+        .unwrap();
+    assert_eq!(
+        fake.world().calls,
+        [
+            "GetAppliedConnection",
+            "Reapply",
+            "GetAppliedConnection",
+            "Reapply"
+        ]
+    );
+    fake.world().races = 100;
+    let result = nm
+        .apply_routes(&tunnel, &nets(&["203.0.113.8/32"]), &nets(&[]))
+        .await;
+    assert!(matches!(result, Err(NmError::Contended)), "{result:?}");
+}
+
+#[tokio::test]
+async fn manage_preserves_other_settings_and_restore_is_exact() {
+    let (fake, nm) = Fake::start().await;
+    let original = office_settings(&fake);
+    let saved = nm.manage(&office()).await.unwrap();
+    assert_eq!(
+        saved,
+        SavedProfile {
+            never_default4: false,
+            never_default6: true
+        }
+    );
+    let mut expected = original.clone();
+    expected
+        .get_mut("ipv4")
+        .unwrap()
+        .insert("never-default".into(), value(true));
+    assert_eq!(office_settings(&fake), expected);
+    nm.restore(&office(), &saved).await.unwrap();
+    expected
+        .get_mut("ipv4")
+        .unwrap()
+        .insert("never-default".into(), value(false));
+    assert_eq!(office_settings(&fake), expected);
+    let gone = nm.manage(&VpnId("missing".into())).await;
+    assert!(matches!(gone, Err(NmError::UnknownVpn)), "{gone:?}");
+}
+
+#[tokio::test]
+async fn connect_and_disconnect() {
+    let (fake, nm) = Fake::start().await;
+    nm.connect(&office()).await.unwrap();
+    assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Connecting);
+    nm.disconnect(&office()).await.unwrap();
+    assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Down);
+    // Already down: nothing to do.
+    nm.disconnect(&office()).await.unwrap();
+    assert_eq!(
+        fake.world()
+            .calls
+            .iter()
+            .filter(|c| *c == "DeactivateConnection")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn dns_tun_is_owned_by_the_user() {
+    let (fake, nm) = Fake::start().await;
+    nm.ensure_dns_tun(&domains(&["example.com", "a.example.net"]))
+        .await
+        .unwrap();
+    assert!(
+        fake.world()
+            .calls
+            .contains(&"AddConnectionUnsaved".to_owned())
+    );
+    let (settings, _) = fake.world().applied[path("Devices/9").as_str()].clone();
+    let user = nix::unistd::User::from_uid(nix::unistd::getuid())
+        .unwrap()
+        .unwrap();
+    assert_eq!(settings["connection"]["interface-name"], value("splitway0"));
+    assert_eq!(settings["connection"]["type"], value("tun"));
+    assert_eq!(settings["connection"]["autoconnect"], value(false));
+    assert_eq!(
+        settings["connection"]["permissions"],
+        value(vec![format!("user:{}:", user.name)])
+    );
+    assert_eq!(settings["tun"]["mode"], value(1u32));
+    assert_eq!(settings["tun"]["owner"], value(user.uid.to_string()));
+    let ipv4 = &settings["ipv4"];
+    assert_eq!(ipv4["method"], value("manual"));
+    assert_eq!(
+        ipv4["address-data"],
+        entries(&[&address("198.18.53.1", 30)])
+    );
+    assert_eq!(ipv4["dns-data"], value(vec!["198.18.53.2"]));
+    assert_eq!(
+        ipv4["dns-search"],
+        value(vec!["~a.example.net", "~example.com"])
+    );
+    assert_eq!(ipv4["dns-priority"], value(-50i32));
+    assert_eq!(ipv4["never-default"], value(true));
+    assert_eq!(settings["ipv6"]["method"], value("disabled"));
+}
+
+#[tokio::test]
+async fn dns_tun_is_updated_in_place_and_removed() {
+    let (fake, nm) = Fake::start().await;
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    fake.world().calls.clear();
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    assert!(!fake.world().calls.contains(&"Reapply".to_owned()));
+    nm.ensure_dns_tun(&domains(&["example.com", "example.net"]))
+        .await
+        .unwrap();
+    assert!(
+        !fake
+            .world()
+            .calls
+            .contains(&"AddConnectionUnsaved".to_owned())
+    );
+    let (settings, _) = fake.world().applied[path("Devices/9").as_str()].clone();
+    assert_eq!(
+        settings["ipv4"]["dns-search"],
+        value(vec!["~example.com", "~example.net"])
+    );
+    nm.remove_dns_tun().await.unwrap();
+    assert_eq!(fake.world().profiles.len(), 2);
+    nm.remove_dns_tun().await.unwrap();
+}
+
+#[tokio::test]
+async fn no_domains_means_no_dns_tun() {
+    let (fake, nm) = Fake::start().await;
+    nm.ensure_dns_tun(&domains(&[])).await.unwrap();
+    assert_eq!(fake.world().profiles.len(), 2);
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    nm.ensure_dns_tun(&domains(&[])).await.unwrap();
+    assert_eq!(fake.world().profiles.len(), 2);
+}
+
+#[tokio::test]
+async fn credential_failure_is_distinguished() {
+    let (fake, nm) = Fake::start().await;
+    let mut events = nm.events().await.unwrap();
+    fake.world().office_is(3, false);
+    fake.vpn_state_signal(3, 1).await;
+    assert_eq!(next(&mut events).await, NmEvent::VpnChanged(office()));
+    // NetworkManager may have dropped the object by the time the signal arrives.
+    fake.world().set("ActiveConnection/2", "Uuid", value(""));
+    for (reason, expected) in [
+        (9, FailReason::Credentials),
+        (10, FailReason::Credentials),
+        (6, FailReason::Other(6)),
+    ] {
+        fake.vpn_state_signal(6, reason).await;
+        assert_eq!(
+            next(&mut events).await,
+            NmEvent::VpnFailed(office(), expected)
+        );
+    }
+    fake.vpn_state_signal(7, 2).await;
+    assert_eq!(next(&mut events).await, NmEvent::VpnChanged(office()));
+}
+
+#[tokio::test]
+async fn network_changes_and_restarts_are_events() {
+    let (mut fake, nm) = Fake::start().await;
+    fake.world().office_is(5, false);
+    let mut events = nm.events().await.unwrap();
+    nm.disconnect(&office()).await.unwrap();
+    assert_eq!(next(&mut events).await, NmEvent::NetworkChanged);
+    fake.restart().await;
+    assert_eq!(next(&mut events).await, NmEvent::Restarted);
+    assert_eq!(nm.profiles().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn refusals_and_absence_are_told_apart() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().deny = true;
+    let denied = nm.connect(&office()).await;
+    assert!(matches!(denied, Err(NmError::Denied(_))), "{denied:?}");
+    fake.connection.release_name(support::NM).await.unwrap();
+    let absent = nm.profiles().await;
+    assert!(matches!(absent, Err(NmError::Unavailable)), "{absent:?}");
+}
+
+#[tokio::test]
+async fn secrets_are_never_requested() {
+    let (fake, nm) = Fake::start().await;
+    let saved = nm.manage(&office()).await.unwrap();
+    nm.connect(&office()).await.unwrap();
+    fake.world().office_is(5, true);
+    nm.apply_routes(&tunnel(&nm).await, &nets(&["203.0.113.7/32"]), &nets(&[]))
+        .await
+        .unwrap();
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    nm.remove_dns_tun().await.unwrap();
+    nm.disconnect(&office()).await.unwrap();
+    nm.restore(&office(), &saved).await.unwrap();
+    assert_eq!(fake.world().violations, [""; 0]);
+}

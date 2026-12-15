@@ -1,0 +1,27 @@
+[package]
+name = "splitway-nm"
+description = "NetworkManager client for Splitway: VPN state and routes, without privileges"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+futures-util.workspace = true
+ipnet.workspace = true
+nix.workspace = true
+serde.workspace = true
+splitway-core.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

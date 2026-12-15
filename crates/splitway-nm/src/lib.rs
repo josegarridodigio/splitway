@@ -1,0 +1,127 @@
+//! NetworkManager client for Splitway.
+//!
+//! Everything here works with the permissions of a normal desktop user.
+//! Secrets are never requested: the desktop's own agent provides them.
+
+mod bus;
+mod client;
+mod profile;
+mod reapply;
+mod tun;
+
+use std::{collections::BTreeSet, net::IpAddr};
+
+use async_trait::async_trait;
+use futures_util::stream::BoxStream;
+use ipnet::IpNet;
+use splitway_core::{DomainName, LocalNet, VpnId};
+
+pub use client::NetworkManager;
+pub use tun::{DNS_TUN, RESPONDER_ADDRESS};
+
+/// A VPN the user has configured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VpnProfile {
+    pub id: VpnId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VpnState {
+    Down,
+    Connecting,
+    /// The desktop is asking the user for credentials.
+    NeedsAuth,
+    Up(Tunnel),
+}
+
+/// A connected VPN, as far as routing is concerned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tunnel {
+    /// D-Bus path of the device.
+    pub device: String,
+    pub interface: String,
+    pub dns: Vec<IpAddr>,
+    pub has_ipv6: bool,
+    /// Routes the server asked for, without the default one.
+    pub pushed: Vec<IpNet>,
+}
+
+/// The connection that carries unlisted traffic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Physical {
+    pub interface: String,
+    pub dns: Vec<IpAddr>,
+    pub local: LocalNet,
+}
+
+/// The values of a profile before Splitway managed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedProfile {
+    pub never_default4: bool,
+    pub never_default6: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailReason {
+    /// Wrong or missing credentials: trying again would not help.
+    Credentials,
+    Other(u32),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NmEvent {
+    VpnChanged(VpnId),
+    VpnFailed(VpnId, FailReason),
+    /// An address, route, DNS server or connection changed somewhere.
+    NetworkChanged,
+    /// NetworkManager started again and knows nothing about us.
+    Restarted,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum NmError {
+    #[error("NetworkManager is not running")]
+    Unavailable,
+    #[error("NetworkManager refused: {0}")]
+    Denied(String),
+    #[error("this VPN profile no longer exists")]
+    UnknownVpn,
+    #[error("the connection kept changing while it was being updated")]
+    Contended,
+    #[error("the connection did not become active in time")]
+    Timeout,
+    #[error("D-Bus: {0}")]
+    Bus(zbus::Error),
+}
+
+/// What Splitway needs from the system's network configuration.
+#[async_trait]
+pub trait Network: Send + Sync {
+    async fn profiles(&self) -> Result<Vec<VpnProfile>, NmError>;
+    async fn state(&self, vpn: &VpnId) -> Result<VpnState, NmError>;
+    async fn physical(&self) -> Result<Option<Physical>, NmError>;
+    async fn connect(&self, vpn: &VpnId) -> Result<(), NmError>;
+    async fn disconnect(&self, vpn: &VpnId) -> Result<(), NmError>;
+
+    /// Stops the VPN from carrying all traffic from its next connection on.
+    async fn manage(&self, vpn: &VpnId) -> Result<SavedProfile, NmError>;
+
+    /// Undoes [`Network::manage`].
+    async fn restore(&self, vpn: &VpnId, saved: &SavedProfile) -> Result<(), NmError>;
+
+    /// Changes the routes of a live tunnel, leaving every other route alone.
+    async fn apply_routes(
+        &self,
+        tunnel: &Tunnel,
+        add: &BTreeSet<IpNet>,
+        remove: &BTreeSet<IpNet>,
+    ) -> Result<(), NmError>;
+
+    /// Sends the queries for these domains to the DNS tun, creating it if needed.
+    async fn ensure_dns_tun(&self, domains: &BTreeSet<DomainName>) -> Result<(), NmError>;
+    async fn remove_dns_tun(&self) -> Result<(), NmError>;
+
+    /// Events from the moment this returns.
+    async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError>;
+}
