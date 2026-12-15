@@ -3,22 +3,22 @@
 use std::{
     collections::{BTreeSet, HashMap},
     net::IpAddr,
+    time::Duration,
 };
 
 use async_trait::async_trait;
-use futures_util::{
-    StreamExt,
-    stream::{self, BoxStream},
-};
+use futures_util::stream::BoxStream;
 use ipnet::IpNet;
 use splitway_core::{LocalNet, VpnId};
+use tokio::time::sleep;
 use tracing::debug;
-use zbus::{Connection, MatchRule, Message, MessageStream, OwnedObjectPath, Variant, message};
+use zbus::{Connection, OwnedObjectPath, Variant};
 
 use crate::{
-    DNS_TUN, DnsScope, FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel,
-    VpnProfile, VpnState,
+    ConnectionId, DNS_TUN, DnsScope, Network, NmError, NmEvent, Permissions, Physical,
+    SavedProfile, Tunnel, VpnProfile, VpnState,
     bus::{Bus, NM, NOTHING, ROOT, Section, Settings, read},
+    events,
     profile::set_never_default,
     reapply::{edit_routes, entry_net},
     tun,
@@ -27,13 +27,16 @@ use crate::{
 const SETTINGS: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS_IFACE: &str = "org.freedesktop.NetworkManager.Settings";
 const PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
-const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+pub(crate) const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const VPN: &str = "org.freedesktop.NetworkManager.VPN.Connection";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
-const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
-const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
+pub(crate) const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
+pub(crate) const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 
 const REAPPLY_ATTEMPTS: u32 = 3;
+/// A new device is there in a few milliseconds.
+const DNS_TUN_WAIT: Duration = Duration::from_millis(20);
+const DNS_TUN_CHECKS: u32 = 100;
 /// How many tunnels inside tunnels are followed to find the physical connection.
 const MAX_NESTING: u32 = 4;
 /// Tun, WireGuard and loopback devices have no local network behind them.
@@ -242,6 +245,29 @@ impl NetworkManager {
         Ok(None)
     }
 
+    /// The servers of the connected VPNs that are in these networks. There the way
+    /// to them is the network's own, and NetworkManager pins no other.
+    async fn servers_in(&self, subnets: &[IpNet]) -> Result<Vec<IpAddr>, NmError> {
+        let mut connected = BTreeSet::new();
+        for path in self.list(ROOT, NM, "ActiveConnections").await? {
+            if self.bus.get(path.as_str(), ACTIVE, "Vpn").await? == Some(true)
+                && let Some(VpnId(id)) = self.active_id(path.as_str()).await?
+            {
+                connected.insert(id);
+            }
+        }
+        if connected.is_empty() {
+            return Ok(Vec::new());
+        }
+        let all = self.all_settings().await?.into_iter();
+        let profiles = all.filter(|(_, s)| {
+            text(s, "connection", "uuid").is_some_and(|id| connected.contains(&id))
+        });
+        let servers: BTreeSet<IpAddr> = profiles.flat_map(|(_, s)| servers(&s)).collect();
+        let near = |ip: &IpAddr| subnets.iter().any(|net| net.contains(ip));
+        Ok(servers.into_iter().filter(near).collect())
+    }
+
     async fn activate(&self, profile: &OwnedObjectPath) -> Result<OwnedObjectPath, NmError> {
         let any = OwnedObjectPath::try_from(NOTHING)?;
         self.bus
@@ -278,20 +304,21 @@ impl Network for NetworkManager {
         Ok(vpns.filter_map(profile).collect())
     }
 
-    async fn state(&self, vpn: &VpnId) -> Result<VpnState, NmError> {
+    async fn status(&self, vpn: &VpnId) -> Result<(VpnState, Option<ConnectionId>), NmError> {
         let Some(active) = self.active(vpn).await? else {
-            return Ok(VpnState::Down);
+            return Ok((VpnState::Down, None));
         };
-        let active = active.as_str();
-        Ok(match self.bus.get::<u32>(active, VPN, "VpnState").await? {
-            None | Some(6 | 7) => VpnState::Down,
+        let path = active.as_str();
+        let state = match self.bus.get::<u32>(path, VPN, "VpnState").await? {
+            None | Some(6 | 7) => return Ok((VpnState::Down, None)),
             Some(2) => VpnState::NeedsAuth,
             Some(5) => self
-                .tunnel(active)
+                .tunnel(path)
                 .await?
                 .map_or(VpnState::Connecting, VpnState::Up),
             Some(_) => VpnState::Connecting,
-        })
+        };
+        Ok((state, Some(ConnectionId(path.to_owned()))))
     }
 
     async fn physical(&self) -> Result<Option<Physical>, NmError> {
@@ -346,6 +373,8 @@ impl Network for NetworkManager {
                 .subnets
                 .extend(subnets.filter(|net| !is_link_scope(net.addr())));
         }
+        let near = self.servers_in(&local.subnets).await?;
+        local.vpn_servers.extend(near);
         Ok(Some(Physical {
             interface,
             dns: own.dns,
@@ -353,9 +382,10 @@ impl Network for NetworkManager {
         }))
     }
 
-    async fn connect(&self, vpn: &VpnId) -> Result<(), NmError> {
+    async fn connect(&self, vpn: &VpnId) -> Result<ConnectionId, NmError> {
         let (profile, _) = self.profile(vpn).await?;
-        self.activate(&profile).await.map(drop)
+        let active = self.activate(&profile).await?;
+        Ok(ConnectionId(active.to_string()))
     }
 
     async fn disconnect(&self, vpn: &VpnId) -> Result<(), NmError> {
@@ -426,8 +456,15 @@ impl Network for NetworkManager {
             .bus
             .call(SETTINGS, SETTINGS_IFACE, "AddConnectionUnsaved", &settings)
             .await?;
-        // Not waited for: it stays "activating" for seconds after it works.
-        self.activate(&profile).await.map(drop)
+        self.activate(&profile).await?;
+        // Only until it exists. It stays "activating" for seconds after it works,
+        // but while it is in no list it would look gone, and be made again.
+        let mut left = DNS_TUN_CHECKS;
+        while left > 0 && self.dns_tun_device().await?.is_none() {
+            left -= 1;
+            sleep(DNS_TUN_WAIT).await;
+        }
+        Ok(())
     }
 
     async fn remove_dns_tun(&self) -> Result<(), NmError> {
@@ -445,95 +482,55 @@ impl Network for NetworkManager {
     }
 
     async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError> {
-        let signals = || MatchRule::builder().msg_type(message::Type::Signal);
-        let changes = signals().sender(NM).path_namespace(ROOT).build()?;
-        let owners = signals()
-            .sender("org.freedesktop.DBus")
-            .interface("org.freedesktop.DBus")
-            .member("NameOwnerChanged")
-            .add_arg(NM)
-            .build()?;
-        let subscribe = |rule| MessageStream::for_match_rule(rule, &self.bus.0, None);
-        let messages = stream::select(subscribe(changes).await?, subscribe(owners).await?);
-        // After subscribing, so that nothing ends unseen in between.
-        let state = (messages, self.clone(), self.active_ids().await?);
-        let events = stream::unfold(state, |(mut messages, nm, mut known)| async move {
-            loop {
-                let Ok(message) = messages.next().await? else {
-                    continue;
-                };
-                if let Some(event) = nm.event(&message, &mut known).await {
-                    return Some((event, (messages, nm, known)));
-                }
-            }
-        });
-        Ok(events.boxed())
+        events::follow(self).await
+    }
+
+    async fn permissions(&self) -> Result<Permissions, NmError> {
+        let all: HashMap<String, String> = self.bus.call(ROOT, NM, "GetPermissions", &()).await?;
+        let has = |name: &str| all.get(&format!("{NM}.{name}")).is_some_and(|v| v == "yes");
+        Ok(Permissions {
+            own: has("network-control") && has("settings.modify.own"),
+            shared: has("settings.modify.system"),
+        })
     }
 }
 
 impl NetworkManager {
+    pub(crate) fn connection(&self) -> &Connection {
+        &self.bus.0
+    }
+
+    /// Which profile an active connection comes from, while it exists.
+    pub(crate) async fn active_id(&self, path: &str) -> Result<Option<VpnId>, NmError> {
+        Ok(self.bus.get(path, ACTIVE, "Uuid").await?.map(VpnId))
+    }
+
     /// Which profile each active connection comes from.
-    async fn active_ids(&self) -> Result<HashMap<String, VpnId>, NmError> {
+    pub(crate) async fn active_ids(&self) -> Result<HashMap<String, VpnId>, NmError> {
         let mut ids = HashMap::new();
         for path in self.list(ROOT, NM, "ActiveConnections").await? {
-            let uuid: Option<String> = self.bus.get(path.as_str(), ACTIVE, "Uuid").await?;
-            if let Some(uuid) = uuid {
-                ids.insert(path.to_string(), VpnId(uuid));
+            if let Some(id) = self.active_id(path.as_str()).await? {
+                ids.insert(path.to_string(), id);
             }
         }
         Ok(ids)
     }
+}
 
-    /// Translates a signal. `known` remembers which VPN each object is, since
-    /// the object can be gone when the signal about its end is read.
-    async fn event(
-        &self,
-        message: &Message,
-        known: &mut HashMap<String, VpnId>,
-    ) -> Option<NmEvent> {
-        let header = message.header();
-        let path = header.path()?.to_string();
-        match header.member()?.as_str() {
-            "NameOwnerChanged" => {
-                let (_, _, new): (String, String, String) = message.body().deserialize().ok()?;
-                *known = self.active_ids().await.unwrap_or_default();
-                (!new.is_empty()).then_some(NmEvent::Restarted)
-            }
-            "VpnStateChanged" => {
-                let (state, reason): (u32, u32) = message.body().deserialize().ok()?;
-                let vpn = if let Some(vpn) = known.get(&path) {
-                    vpn.clone()
-                } else {
-                    let uuid: String = self.bus.get(&path, ACTIVE, "Uuid").await.ok()??;
-                    known.entry(path).or_insert(VpnId(uuid)).clone()
-                };
-                Some(match (state, reason) {
-                    (6, 9 | 10) => NmEvent::VpnFailed(vpn, FailReason::Credentials),
-                    (6, _) => NmEvent::VpnFailed(vpn, FailReason::Other(reason)),
-                    (7, _) => NmEvent::VpnStopped {
-                        vpn,
-                        by_user: reason == 2,
-                    },
-                    _ => NmEvent::VpnChanged(vpn),
-                })
-            }
-            "PropertiesChanged" => {
-                let body = message.body();
-                let (interface, values, _): (String, Section, Vec<String>) =
-                    body.deserialize().ok()?;
-                let relevant = match interface.as_str() {
-                    NM => ["ActiveConnections", "PrimaryConnection", "Devices"]
-                        .iter()
-                        .any(|name| values.contains_key(*name)),
-                    IP4 | IP6 => true,
-                    ACTIVE => values.contains_key("State"),
-                    _ => false,
-                };
-                relevant.then_some(NmEvent::NetworkChanged)
-            }
-            _ => None,
-        }
-    }
+/// The servers a profile gives as addresses: `host:port:protocol`, one or more.
+fn servers(settings: &Settings) -> Vec<IpAddr> {
+    let data = settings
+        .get("vpn")
+        .and_then(|vpn| read::<HashMap<String, String>>(vpn, "data"));
+    let remote = data
+        .and_then(|mut data| data.remove("remote"))
+        .unwrap_or_default();
+    let host = |server: &str| {
+        let server = server.replace('\\', "");
+        let whole = server.parse().ok();
+        whole.or_else(|| server.split(':').next()?.parse().ok())
+    };
+    remote.split([',', ' ']).filter_map(host).collect()
 }
 
 fn text(settings: &Settings, section: &str, key: &str) -> Option<String> {

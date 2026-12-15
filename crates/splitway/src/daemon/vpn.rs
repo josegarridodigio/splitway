@@ -5,7 +5,7 @@ use std::net::{IpAddr, SocketAddr};
 use ipnet::IpNet;
 use splitway_core::{Traffic, VpnConfig};
 use splitway_dns::Upstream;
-use splitway_nm::{Tunnel, VpnState};
+use splitway_nm::{ConnectionId, Tunnel, VpnState};
 use tokio::time::Instant;
 
 use super::{VpnHealth, health::Health, reconnect::Backoff};
@@ -46,11 +46,11 @@ pub(super) struct Vpn {
     pub(super) pushed: Vec<IpNet>,
     /// The kernel lost routes we had put in place, so all of them go in again.
     pub(super) put_back: bool,
-    /// We are the ones who connected it this time.
-    pub(super) ours: bool,
-    /// Its connection ended, even if nobody saw it down.
-    pub(super) ended: bool,
-    /// Someone else began the connection that is on its way.
+    /// The connection it has now.
+    pub(super) connection: Option<ConnectionId>,
+    /// The last connection we began. Any other comes from someone else.
+    pub(super) ours: Option<ConnectionId>,
+    /// Someone else began the one that is on its way.
     pub(super) from_outside: bool,
 }
 
@@ -75,8 +75,8 @@ impl Vpn {
             next_repair: now,
             pushed: Vec::new(),
             put_back: false,
-            ours: false,
-            ended: false,
+            connection: None,
+            ours: None,
             from_outside: false,
         }
     }

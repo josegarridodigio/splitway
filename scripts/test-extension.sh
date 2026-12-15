@@ -58,19 +58,20 @@ for scenario in full fresh prefs; do
                     sleep 0.2
                 done
             ) &
-            gnome-shell --headless --wayland --no-x11 --virtual-monitor 1280x900 \
+            # Without a graphics card the shell would turn its animations off.
+            gnome-shell --headless --wayland --no-x11 --force-animations --virtual-monitor 1280x900 \
                 >"$SPLITWAY_TEST_OUT/shell.log" 2>&1 || true
             kill $demo $system 2>/dev/null || true
         ' || status=$?
 
     result=$(cat "$work/out/result" 2>/dev/null || echo "FAILED: the shell did not finish ($status)")
     # An error in our files fails the test even if the scenario went on.
-    problems=$(grep -E "JS ERROR|JS WARNING|Splitway|St-CRITICAL|Clutter-CRITICAL" "$work/out/shell.log" |
-        grep -vE "Splitway test driver" || true)
+    ours=0
+    problems=$("$root/scripts/tests/shell-problems.py" "$work/out/shell.log") || ours=1
     echo "$scenario: $result"
-    if [ "$result" != passed ] || [ -n "$problems" ]; then
+    [ -z "$problems" ] || echo "$problems"
+    if [ "$result" != passed ] || [ "$ours" = 1 ]; then
         failed=1
-        [ -n "$problems" ] && echo "$problems"
         tail -n 15 "$work/out/shell.log"
     fi
     if [ -n "$shots" ]; then

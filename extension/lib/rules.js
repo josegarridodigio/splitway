@@ -2,8 +2,10 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 
+import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {restText, ruleLine, ruleState, targetText} from './format.js';
@@ -69,6 +71,8 @@ export class RuleList {
         this._t = t;
         this._onRemove = onRemove;
         this._items = new Map();
+        this._wanted = null;
+        this._laterId = 0;
         this.section = new PopupMenu.PopupMenuSection();
         this._list = new PopupMenu.PopupMenuSection();
         this._scroll = new St.ScrollView({
@@ -83,6 +87,8 @@ export class RuleList {
     }
 
     destroy() {
+        if (this._laterId)
+            global.compositor.get_laters().remove(this._laterId);
         this._list.destroy();
         this.section.destroy();
     }
@@ -110,5 +116,26 @@ export class RuleList {
         this._scroll.visible = rules.length > 0;
         this._empty.visible = rules.length === 0;
         this._empty.label.text = restText(status, this._t);
+        this._showWanted();
+    }
+
+    /** Scrolls to a rule, also if its row is still on its way. */
+    reveal(id) {
+        this._wanted = id;
+        this._showWanted();
+    }
+
+    _showWanted() {
+        if (!this._items.has(this._wanted) || this._laterId)
+            return;
+        // A new row has no place until the list is laid out again.
+        this._laterId = global.compositor.get_laters().add(Meta.LaterType.IDLE, () => {
+            this._laterId = 0;
+            const item = this._items.get(this._wanted);
+            this._wanted = null;
+            if (item?.mapped)
+                ensureActorVisibleInScrollView(this._scroll, item);
+            return false;
+        });
     }
 }

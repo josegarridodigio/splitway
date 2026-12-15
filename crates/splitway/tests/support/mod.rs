@@ -19,8 +19,8 @@ use splitway::daemon::{
 use splitway_core::{Config, DomainName, LocalNet, Traffic, VpnConfig, VpnId};
 use splitway_dns::Upstream;
 use splitway_nm::{
-    DnsScope, FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel, VpnProfile,
-    VpnState,
+    ConnectionId, DnsScope, FailReason, Network, NmError, NmEvent, Permissions, Physical,
+    SavedProfile, Tunnel, VpnProfile, VpnState,
 };
 use splitway_tailscale::{Tailscale, TsError, TsProfile, TsProfileId, TsState, TsStatus};
 use tokio::{
@@ -41,6 +41,8 @@ pub struct Vpn {
     /// Whether its DNS server answers.
     pub alive: bool,
     generation: u32,
+    /// Counts its connections. One can negotiate again and still be the same.
+    connection: u32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -69,10 +71,16 @@ pub struct World {
     pub refuse_routes: bool,
     /// Disconnecting takes a moment, as it really does.
     pub slow_to_leave: bool,
+    /// Connecting takes a moment, and asking again meanwhile starts over.
+    pub slow_to_connect: bool,
     pub tailscale: Option<TsStatus>,
     /// What each Tailscale profile announces.
     pub announced: BTreeMap<String, Vec<IpNet>>,
     pub tailscale_hangs: bool,
+    /// NetworkManager does not answer.
+    pub network_hangs: bool,
+    /// How long it takes to list the VPNs.
+    pub network_delay: Duration,
     pub session: String,
     /// Profiles that were off when they were last used.
     pub remembered_off: Vec<String>,
@@ -106,6 +114,9 @@ impl World {
     pub fn up(&mut self, name: &str) {
         let vpn = self.vpns.get_mut(name).unwrap();
         vpn.generation += 1;
+        if vpn.state == VpnState::Down {
+            vpn.connection += 1;
+        }
         let tunnel = tunnel(name, vpn.generation);
         self.routes.insert(tunnel.device.clone(), BTreeSet::new());
         vpn.state = VpnState::Up(tunnel);
@@ -113,11 +124,23 @@ impl World {
     }
 
     pub fn down(&mut self, name: &str, by_user: bool) {
-        self.vpns.get_mut(name).unwrap().state = VpnState::Down;
-        self.emit(NmEvent::VpnStopped {
+        let vpn = self.vpns.get_mut(name).unwrap();
+        vpn.state = VpnState::Down;
+        let event = NmEvent::VpnStopped {
             vpn: VpnId(name.into()),
+            connection: ConnectionId(format!("{name}/{}", vpn.connection)),
             by_user,
-        });
+        };
+        match self.events.clone() {
+            // The news can be read when the next connection is on its way.
+            Some(events) if self.slow_to_connect => {
+                tokio::spawn(async move {
+                    sleep(Duration::from_millis(150)).await;
+                    let _ = events.send(event);
+                });
+            }
+            _ => self.emit(event),
+        }
     }
 
     pub fn network_is(&mut self, physical: Option<Physical>) {
@@ -172,6 +195,7 @@ impl Fake {
             on_connect: OnConnect::Works,
             alive: true,
             generation: 0,
+            connection: 0,
         };
         Self(Arc::new(Mutex::new(World {
             vpns: BTreeMap::from([("lab".to_owned(), vpn()), ("office".to_owned(), vpn())]),
@@ -186,9 +210,12 @@ impl Fake {
             kernel_ignores_routes: false,
             refuse_routes: false,
             slow_to_leave: false,
+            slow_to_connect: false,
             tailscale: None,
             announced: BTreeMap::new(),
             tailscale_hangs: false,
+            network_hangs: false,
+            network_delay: Duration::ZERO,
             session: "first".into(),
             remembered_off: vec![],
             events: None,
@@ -231,6 +258,12 @@ impl Fake {
 #[async_trait]
 impl Network for Fake {
     async fn profiles(&self) -> Result<Vec<VpnProfile>, NmError> {
+        if self.world().network_hangs {
+            sleep(Duration::from_secs(10)).await;
+            return Err(NmError::Timeout);
+        }
+        let delay = self.world().network_delay;
+        sleep(delay).await;
         let world = self.world();
         Ok(world
             .vpns
@@ -242,30 +275,43 @@ impl Network for Fake {
             .collect())
     }
 
-    async fn state(&self, vpn: &VpnId) -> Result<VpnState, NmError> {
+    async fn status(&self, vpn: &VpnId) -> Result<(VpnState, Option<ConnectionId>), NmError> {
         let world = self.world();
-        let mut state = world
-            .vpns
-            .get(&vpn.0)
-            .ok_or(NmError::UnknownVpn)?
-            .state
-            .clone();
+        let found = world.vpns.get(&vpn.0).ok_or(NmError::UnknownVpn)?;
+        let mut state = found.state.clone();
+        let id = ConnectionId(format!("{}/{}", vpn.0, found.connection));
+        let id = (state != VpnState::Down).then_some(id);
         if let VpnState::Up(tunnel) = &mut state {
             // NetworkManager keeps one list for the VPN and its device, so our
             // own routes come back mixed with those of the server.
             tunnel.routes.extend(&world.routes[&tunnel.device]);
         }
-        Ok(state)
+        Ok((state, id))
     }
 
     async fn physical(&self) -> Result<Option<Physical>, NmError> {
         Ok(self.world().physical.clone())
     }
 
-    async fn connect(&self, vpn: &VpnId) -> Result<(), NmError> {
+    async fn connect(&self, vpn: &VpnId) -> Result<ConnectionId, NmError> {
         let mut world = self.world();
         world.log(format!("connect {}", vpn.0));
         match world.vpns[&vpn.0].on_connect {
+            OnConnect::Works if world.slow_to_connect => {
+                if world.vpns[&vpn.0].state != VpnState::Down {
+                    world.down(&vpn.0, false);
+                }
+                let begun = world.vpns.get_mut(&vpn.0).unwrap();
+                begun.state = VpnState::Connecting;
+                begun.connection += 1;
+                let (fake, name, number) = (self.clone(), vpn.0.clone(), begun.connection);
+                tokio::spawn(async move {
+                    sleep(Duration::from_millis(300)).await;
+                    if fake.world().vpns[&name].connection == number {
+                        fake.world().up(&name);
+                    }
+                });
+            }
             OnConnect::Works => world.up(&vpn.0),
             OnConnect::Fails => world.emit(NmEvent::VpnFailed(vpn.clone(), FailReason::Other(6))),
             OnConnect::IsRefused => return Err(NmError::Denied("refused".into())),
@@ -273,7 +319,8 @@ impl Network for Fake {
                 world.emit(NmEvent::VpnFailed(vpn.clone(), FailReason::Credentials));
             }
         }
-        Ok(())
+        let number = world.vpns[&vpn.0].connection;
+        Ok(ConnectionId(format!("{}/{number}", vpn.0)))
     }
 
     async fn disconnect(&self, vpn: &VpnId) -> Result<(), NmError> {
@@ -337,6 +384,10 @@ impl Network for Fake {
     }
 
     async fn ensure_dns_tun(&self, scope: &DnsScope) -> Result<(), NmError> {
+        if self.world().network_hangs {
+            sleep(Duration::from_secs(10)).await;
+            return Err(NmError::Timeout);
+        }
         self.world().domains = match scope {
             DnsScope::Domains(domains) => domains.iter().map(ToString::to_string).collect(),
             DnsScope::Everything => BTreeSet::from([".".to_owned()]),
@@ -345,12 +396,23 @@ impl Network for Fake {
     }
 
     async fn remove_dns_tun(&self) -> Result<(), NmError> {
+        if self.world().network_hangs {
+            sleep(Duration::from_secs(10)).await;
+            return Err(NmError::Timeout);
+        }
         self.world().domains.clear();
         Ok(())
     }
 
     async fn has_dns_tun(&self) -> Result<bool, NmError> {
         Ok(!self.world().domains.is_empty())
+    }
+
+    async fn permissions(&self) -> Result<Permissions, NmError> {
+        Ok(Permissions {
+            own: true,
+            shared: false,
+        })
     }
 
     async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError> {
@@ -511,18 +573,7 @@ impl Rig {
     }
 
     pub async fn with(fake: Fake, config: Config, dir: tempfile::TempDir) -> Self {
-        let paths = Paths {
-            config: dir.path().join("config.toml"),
-            state: dir.path().join("state.json"),
-        };
-        let resolver = Arc::new(fake.clone());
-        let system = System {
-            network: Arc::new(fake.clone()),
-            kernel: Arc::new(fake.clone()),
-            tailscale: Arc::new(fake.clone()),
-            session: Some(fake.world().session.clone()),
-        };
-        let daemon = Daemon::spawn(config, system, |_| resolver, paths);
+        let daemon = spawn(&fake, config, &dir);
         let notices = daemon.notices();
         let rig = Self {
             fake,
@@ -533,7 +584,25 @@ impl Rig {
         rig.settle().await;
         rig
     }
+}
 
+/// The daemon alone, from its very beginning.
+pub fn spawn(fake: &Fake, config: Config, dir: &tempfile::TempDir) -> Handle {
+    let paths = Paths {
+        config: dir.path().join("config.toml"),
+        state: dir.path().join("state.json"),
+    };
+    let resolver = Arc::new(fake.clone());
+    let system = System {
+        network: Arc::new(fake.clone()),
+        kernel: Arc::new(fake.clone()),
+        tailscale: Arc::new(fake.clone()),
+        session: Some(fake.world().session.clone()),
+    };
+    Daemon::spawn(config, system, |_| resolver, paths)
+}
+
+impl Rig {
     /// Lets everything that is due happen.
     pub async fn settle(&self) {
         sleep(Duration::from_secs(1)).await;

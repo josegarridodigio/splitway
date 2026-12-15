@@ -14,7 +14,7 @@ mod tailscale;
 mod view;
 mod vpn;
 
-use std::{fmt, net::IpAddr, path::PathBuf, sync::Arc};
+use std::{fmt, net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use ipnet::IpNet;
@@ -22,13 +22,19 @@ use serde::Serialize;
 use splitway_api::{Activity, Cause, Origin};
 use splitway_core::{Config, DomainName, RuleId, Traffic, VpnConfig, VpnId, Warning};
 use splitway_dns::Upstream;
-use splitway_nm::Network;
+use splitway_nm::{Network, NmError, Permissions};
 use splitway_tailscale::{Tailscale, TsError, TsProfileId, TsStatus};
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::{
+    sync::{broadcast, mpsc, oneshot, watch},
+    time::timeout,
+};
 
 pub use cleanup::{CleanupError, cleanup, remove_dns};
 pub use kernel::{Kernel, Netlink};
 pub use policy::DaemonPolicy;
+
+/// How long the first look may take.
+const STARTING: Duration = Duration::from_secs(15);
 
 /// A change the user, the CLI or an agent asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,13 +266,15 @@ enum Input {
         /// The action that was carried out first, and who is waiting for it.
         action: Option<Box<tailscale::Finished>>,
     },
-    Shutdown(oneshot::Sender<()>),
 }
 
 /// A running daemon.
 #[derive(Clone)]
 pub struct Handle {
     input: mpsc::Sender<Input>,
+    /// Apart, so that nothing that waits in the other goes before it.
+    stop: mpsc::Sender<oneshot::Sender<()>>,
+    network: Arc<dyn Network>,
     snapshot: watch::Receiver<Snapshot>,
     notices: broadcast::Sender<Notice>,
     policy: DaemonPolicy,
@@ -292,6 +300,8 @@ impl Daemon {
         paths: Paths,
     ) -> Handle {
         let (input, inbox) = mpsc::channel(64);
+        let (stop, stopping) = mpsc::channel(1);
+        let network = system.network.clone();
         let (publish, snapshot) = watch::channel(Snapshot::default());
         let (notices, _) = broadcast::channel(16);
         let policy = DaemonPolicy::new(&input);
@@ -307,9 +317,13 @@ impl Daemon {
             notices: notices.clone(),
             policy: policy.clone(),
         };
-        tokio::spawn(engine::run(config, outside, outputs, inbox, paths));
+        tokio::spawn(engine::run(
+            config, outside, outputs, inbox, stopping, paths,
+        ));
         Handle {
             input,
+            stop,
+            network,
             snapshot,
             notices,
             policy,
@@ -371,6 +385,22 @@ impl Handle {
         self.policy.clone()
     }
 
+    /// What this process may do. Another one, as in an SSH session, can get a
+    /// different answer.
+    ///
+    /// # Errors
+    /// NetworkManager did not answer.
+    pub async fn permissions(&self) -> Result<Permissions, NmError> {
+        self.network.permissions().await
+    }
+
+    /// Waits until the daemon has looked around for the first time: before that
+    /// it knows of no VPN. Not for ever, because then it has to say what is wrong.
+    pub async fn started(&self) {
+        // It answers nothing until then, so any question does.
+        let _ = timeout(STARTING, self.history()).await;
+    }
+
     /// Tells the daemon the machine is about to sleep, or has woken up.
     pub async fn suspending(&self, suspending: bool) {
         let _ = self.input.send(Input::Suspending(suspending)).await;
@@ -379,7 +409,7 @@ impl Handle {
     /// Stops the daemon and removes the DNS device, so that names resolve as usual.
     pub async fn shutdown(self) {
         let (done, finished) = oneshot::channel();
-        if self.input.send(Input::Shutdown(done)).await.is_ok() {
+        if self.stop.send(done).await.is_ok() {
             let _ = finished.await;
         }
     }

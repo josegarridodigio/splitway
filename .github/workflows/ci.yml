@@ -30,6 +30,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
+  menu:
+    uses: ./.github/workflows/menu.yml
+
   dependencies:
     name: licences and advisories
     runs-on: ubuntu-latest

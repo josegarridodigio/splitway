@@ -103,6 +103,7 @@ async fn start() -> Result<ExitCode, Box<dyn std::error::Error>> {
         tokio::spawn(answer_dns(responder));
     }
     tokio::spawn(follow_sleep(system_bus, handle.clone()));
+    handle.started().await;
     // The name comes last: for systemd and for clients it means "ready".
     bus::serve(&session, handle.clone()).await?;
     if !bus::claim_name(&session).await? {

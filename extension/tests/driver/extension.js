@@ -82,9 +82,18 @@ export default class Driver extends Extension {
         this._keyboard.notify_keyval(now, symbol, Clutter.KeyState.RELEASED);
     }
 
+    /** Leaves the overview, which cannot be left while the shell starts. */
+    async _desktop() {
+        await until('the shell to start', () => !Main.layoutManager._startingUp);
+        await until('the desktop', () => {
+            if (Main.overview.visible && !Main.overview.animationInProgress)
+                Main.overview.hide();
+            return !Main.overview.visible;
+        });
+    }
+
     async _open() {
-        Main.overview.hide();
-        await until('the desktop', () => !Main.overview.visible && !Main.layoutManager._startingUp);
+        await this._desktop();
         await until('the button', () => this._indicator);
         // A person cannot click on a button before it is drawn.
         await until('the button to be drawn', () => this._indicator.mapped && this._indicator.has_allocation() &&
@@ -145,6 +154,9 @@ export default class Driver extends Extension {
         await until('the state', () => client.status?.rules.length === 5);
         const rows = () => [...indicator._rules._items.values()];
         check('a row for each rule', rows().length === 5);
+        // The shell translates nothing of ours without its own language pack.
+        const spanish = GLib.getenv('LANG').startsWith('es');
+        check('the menu speaks the language', spanish === (indicator._t.gettext('All traffic') !== 'All traffic'));
         check('a switch for the VPN', indicator._vpns.size === 1);
         check('names for screen readers', rows().every(row => row.accessible_name.includes(row.label.text)));
         check('addresses are counted', rows()[1]._state.text.includes('· 3 '));
@@ -164,7 +176,18 @@ export default class Driver extends Extension {
         this._key(Clutter.KEY_Return);
         await until('the new rule', () => rows().length === 6);
         check('only the host is kept', rows()[5].label.text === 'wiki.example.net');
-        check('the entry is empty', indicator._adder._entry.text === '');
+        const list = indicator._rules._scroll;
+        const inSight = row => {
+            const [, top] = list.get_transformed_position();
+            const [, y] = row.get_transformed_position();
+            const fade = list.get_effect('fade')?.fade_margins.bottom ?? 0;
+            const last = list.vadjustment.value + list.vadjustment.page_size >= list.vadjustment.upper - 1;
+            return y >= top - 1 && y + row.height <= top + list.height - (last ? 0 : fade) + 1;
+        };
+        await until('the new rule in sight', () => inSight(rows()[5]));
+        await this._shot('added');
+        // The news of a change can arrive before its answer.
+        await until('an empty entry', () => indicator._adder._entry.text === '');
 
         // Remove with the keyboard, and undo.
         const second = rows()[1];
@@ -172,7 +195,7 @@ export default class Driver extends Extension {
         await sleep(100);
         this._key(Clutter.KEY_Delete);
         await until('the rule to go', () => rows().length === 5);
-        check('undo is offered', indicator._undo.visible);
+        await until('undo', () => indicator._undo.visible);
         await this._shot('undo');
         indicator._undo.activate();
         await until('the rule to come back', () => rows().length === 6);
@@ -273,7 +296,7 @@ export default class Driver extends Extension {
     }
 
     async _prefs() {
-        Main.overview.hide();
+        await this._desktop();
         await until('the button', () => this._indicator);
         // The real window, as GNOME opens it.
         this._indicator.menu._getMenuItems().at(-1).activate(Clutter.get_current_event());

@@ -14,8 +14,8 @@ use futures_util::{StreamExt, stream::BoxStream};
 use splitway_core::{Config, DomainName, LocalNet, Rule, RuleId, Target, VpnId};
 use splitway_nm::{DnsScope, FailReason, Network, NmEvent, Physical, VpnState};
 use tokio::{
-    sync::{broadcast, mpsc, watch},
-    time::{Instant, sleep_until},
+    sync::{broadcast, mpsc, oneshot, watch},
+    time::{Instant, sleep_until, timeout},
 };
 use tracing::{info, warn};
 
@@ -36,6 +36,8 @@ const GRACE: Duration = Duration::from_secs(5);
 /// The same after waking up, when every VPN has to start over.
 const WAKE_GRACE: Duration = Duration::from_secs(30);
 const REFRESH_NAMES: Duration = Duration::from_mins(5);
+/// How long it may take to stop, with or without NetworkManager.
+const SHUTDOWN: Duration = Duration::from_secs(3);
 const EXPIRE: Duration = Duration::from_mins(10);
 /// How often routes that vanished are put back, so as not to fight another program.
 pub(super) const REPAIR: Duration = Duration::from_mins(1);
@@ -84,21 +86,30 @@ pub(super) async fn run(
     outside: Outside,
     out: Outputs,
     mut inbox: mpsc::Receiver<Input>,
+    mut stop: mpsc::Receiver<oneshot::Sender<()>>,
     paths: Paths,
 ) {
-    let mut events = subscribe(&outside.system.network).await;
     let mut engine = Engine::new(config, outside, out, paths);
+    let done = tokio::select! {
+        // Whatever is half done can wait for an answer that does not come.
+        Some(done) = stop.recv() => done,
+        () = work(&mut engine, &mut inbox) => return,
+    };
+    if timeout(SHUTDOWN, engine.shut_down()).await.is_err() {
+        // The service removes it too, once this process has ended.
+        warn!("the DNS device could not be removed in time");
+    }
+    let _ = done.send(());
+}
+
+async fn work(engine: &mut Engine, inbox: &mut mpsc::Receiver<Input>) {
+    let mut events = subscribe(&engine.outside.system.network).await;
     engine.start().await;
     loop {
         engine.run_due().await;
         let next = engine.next_deadline();
         tokio::select! {
             input = inbox.recv() => match input {
-                Some(Input::Shutdown(done)) => {
-                    engine.shut_down().await;
-                    let _ = done.send(());
-                    return;
-                }
                 Some(input) => engine.receive(input).await,
                 None => return,
             },
@@ -187,10 +198,11 @@ impl Engine {
     }
 
     async fn shut_down(&mut self) {
+        // First what cannot fail.
+        self.store();
         if let Err(error) = self.outside.system.network.remove_dns_tun().await {
             warn!(%error, "the DNS device could not be removed");
         }
-        self.store();
     }
 
     pub(super) fn managed(&self) -> impl Iterator<Item = (&VpnId, &Vpn)> {
@@ -269,14 +281,17 @@ impl Engine {
             }
         }
         for id in to_connect {
-            if let Some(vpn) = self.vpns.get_mut(&id) {
-                vpn.ours = true;
-            }
-            if let Err(error) = self.outside.system.network.connect(&id).await {
-                warn!(%error, "a VPN could not be connected");
-                if let Some(vpn) = self.vpns.get_mut(&id) {
-                    vpn.ours = false;
+            let begun = self.outside.system.network.connect(&id).await;
+            match (begun, self.vpns.get_mut(&id)) {
+                (Ok(connection), Some(vpn)) => {
+                    // At once, or a request that comes now would begin another.
+                    vpn.state = VpnState::Connecting;
+                    vpn.connection = Some(connection.clone());
+                    vpn.ours = Some(connection);
+                    vpn.from_outside = false;
                 }
+                (Err(error), _) => warn!(%error, "a VPN could not be connected"),
+                (Ok(_), None) => {}
             }
             self.sync_in(SETTLE);
         }
@@ -405,7 +420,6 @@ impl Engine {
                     return;
                 };
                 vpn.retry_at = None;
-                vpn.ours = false;
                 if reason == FailReason::Credentials {
                     vpn.auth_failed = true;
                     // Its own notice replaces the one about the outage.
@@ -414,17 +428,22 @@ impl Engine {
                     self.notify(notice);
                 }
             }
-            NmEvent::VpnStopped { vpn: id, by_user } => {
+            NmEvent::VpnStopped {
+                vpn: id,
+                connection,
+                by_user,
+            } => {
                 let Some(vpn) = self.vpns.get_mut(&id) else {
                     return;
                 };
-                if vpn.state != VpnState::Down {
-                    vpn.ended = true;
-                    vpn.ours = false;
-                }
+                // The end of the previous one can be heard when the next has begun.
+                let previous = vpn
+                    .connection
+                    .as_ref()
+                    .is_some_and(|now| *now != connection);
                 if vpn.stopping {
                     vpn.stopping = false;
-                } else if by_user {
+                } else if by_user && !previous {
                     vpn.give_up();
                 }
             }
@@ -433,6 +452,9 @@ impl Engine {
                 self.domains = None;
                 for vpn in self.vpns.values_mut() {
                     vpn.put_back = true;
+                    // It numbers its connections from the start again.
+                    vpn.connection = None;
+                    vpn.ours = None;
                 }
             }
         }
@@ -499,8 +521,6 @@ impl Engine {
                 self.tailscale_answered(turn, status, action.map(|action| *action))
                     .await;
             }
-            // Handled by the loop, which ends with it.
-            Input::Shutdown(_) => {}
         }
     }
 }

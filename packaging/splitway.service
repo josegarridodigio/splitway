@@ -10,6 +10,8 @@ BusName=io.github.josegarridodigio.Splitway1
 ExecStart=%h/.local/bin/splitway daemon
 # Also after a crash: otherwise listed names would wait for an answer that never comes.
 ExecStopPost=%h/.local/bin/splitway cleanup --dns-only
+# It needs 3 at most.
+TimeoutStopSec=10
 Restart=on-failure
 RestartSec=2
 # 78: the configuration is not valid, and only the user can fix it.

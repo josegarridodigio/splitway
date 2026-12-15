@@ -12,7 +12,7 @@ use splitway_core::{Config, Traffic, VpnConfig, VpnId, Warning};
 use splitway_dns::{Policy, Route};
 use splitway_nm::{SavedProfile, VpnState};
 use splitway_tailscale::{TsProfileId, TsState};
-use support::{ALWAYS_ON, Fake, ORIGINAL, OnConnect, Rig, config, office, physical};
+use support::{ALWAYS_ON, Fake, ORIGINAL, OnConnect, Rig, config, office, physical, spawn};
 
 /// The route to the VPN's own DNS server, present while it is connected.
 const DNS: &str = "198.51.100.1/32";
@@ -1256,6 +1256,9 @@ async fn the_tunnel_never_carries_itself() {
         .await;
     assert_eq!(rig.routes(), [DNS]);
     assert!(!office_view(&rig).carries_all);
+    // The rest works meanwhile.
+    rig.add("203.0.113.7").await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
     rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
     rig.wait(6).await;
     assert!(office_view(&rig).carries_all);
@@ -1487,4 +1490,85 @@ async fn cleanup_works_without_a_valid_configuration() {
     assert_eq!(cleanup(&fake, &paths).await.unwrap(), 1);
     assert_eq!(fake.world().vpns["office"].profile, ORIGINAL);
     assert_eq!(fs::read_to_string(&paths.config).unwrap(), "not valid");
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_stops_at_once_while_networkmanager_does_not_answer() {
+    let rig = Rig::start(&[("build.example.com", "office")]).await;
+    rig.fake.world().network_hangs = true;
+    let daemon = rig.daemon.clone();
+    let change = tokio::spawn(async move {
+        let rule = Command::AddRule {
+            target: "203.0.113.7".into(),
+            vpn: office(),
+        };
+        daemon.send(rule).await
+    });
+    rig.settle().await;
+    let start = tokio::time::Instant::now();
+    rig.daemon.clone().shutdown().await;
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+    // Whoever was waiting hears about it, and the rule was already safe.
+    assert_eq!(change.await.unwrap(), Err(CommandError::Stopped));
+    let saved = Config::load(&rig.dir.path().join("config.toml")).unwrap();
+    assert_eq!(saved.rules.iter().count(), 2);
+}
+
+/// The menu's "use it only for chosen sites" on a VPN that is already on.
+#[tokio::test(start_paused = true)]
+async fn managing_a_connected_vpn_and_turning_it_on_connects_it_once() {
+    let fake = Fake::new();
+    fake.world().slow_to_connect = true;
+    let mut rig = Rig::with(fake, config(&[], &[]), tempfile::tempdir().unwrap()).await;
+    for round in 1..=3 {
+        // Connected from outside, carrying everything, and not ours.
+        rig.fake.world().up("office");
+        rig.settle().await;
+        rig.send(Command::SetVpnConfig(office(), ALWAYS_ON)).await;
+        for _ in 0..4 {
+            rig.send(Command::SetVpnOn(office(), true)).await;
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+        rig.wait(3).await;
+        assert_eq!(rig.health(), VpnHealth::Healthy);
+        assert_eq!(
+            rig.connections(),
+            round,
+            "asked for more connections than needed"
+        );
+        assert_eq!(
+            office_view(&rig).config.traffic,
+            Traffic::Chosen,
+            "round {round}"
+        );
+        assert_eq!(rig.notices(), []);
+        rig.send(Command::SetVpnOn(office(), false)).await;
+        rig.send(Command::SetVpnConfig(office(), VpnConfig::default()))
+            .await;
+        rig.settle().await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_is_ready_once_it_knows_the_vpns() {
+    let (fake, dir) = (Fake::new(), tempfile::tempdir().unwrap());
+    fake.world().network_delay = Duration::from_millis(800);
+    let daemon = spawn(&fake, config(&[], &["office"]), &dir);
+    daemon.started().await;
+    assert_eq!(daemon.snapshot().borrow().vpns.len(), 2);
+
+    // Without NetworkManager it says so in time, instead of never being ready.
+    let (fake, dir) = (Fake::new(), tempfile::tempdir().unwrap());
+    fake.world().network_hangs = true;
+    let start = tokio::time::Instant::now();
+    spawn(&fake, config(&[], &[]), &dir).started().await;
+    assert!(
+        start.elapsed() <= Duration::from_secs(15),
+        "{:?}",
+        start.elapsed()
+    );
 }

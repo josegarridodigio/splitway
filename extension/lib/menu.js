@@ -95,7 +95,7 @@ class Indicator extends PanelMenu.Button {
         };
         this._undo.visible = false;
         this._running.addMenuItem(this._undo);
-        this._adder = new Adder(client, t);
+        this._adder = new Adder(client, t, id => this._rules.reveal(id));
         this._running.addMenuItem(this._adder.section);
 
         this._separator = new PopupMenu.PopupSeparatorMenuItem();

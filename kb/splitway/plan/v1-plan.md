@@ -1,3 +1,11 @@
+---
+title: "Plan: the first version, in 14 tasks"
+tags: [splitway, plan]
+---
+
+> Done on 2026-12-15. Where it and [[splitway/design/spec.md]] differ, the spec wins.
+> What followed is in [[splitway/plan/master-plan.md]].
+
 # Splitway Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -8,7 +16,7 @@
 
 **Tech Stack:** Rust 2024 (tokio, zbus, rmcp, schemars, hickory-proto, tun-rs, ipnet, idna, serde, toml, clap, tracing, proptest), GJS for GNOME 50, libadwaita, systemd user units.
 
-**Spec:** `docs/superpowers/specs/2026-12-15-splitway-design.md`
+**Spec:** `kb/splitway/design/spec.md`
 
 ## Global Constraints
 
