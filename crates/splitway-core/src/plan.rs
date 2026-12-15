@@ -6,8 +6,8 @@ use std::net::IpAddr;
 use ipnet::IpNet;
 
 use crate::{
-    Learned, LocalNet, RuleId, RuleSet, Target, VpnId,
-    rule::{forbidden, overlaps},
+    Learned, LocalNet, RuleId, RuleSet, TailscaleNet, Target, VpnId,
+    rule::{forbidden, is_within, overlaps},
 };
 
 pub const MAX_ROUTES_PER_VPN: usize = 1000;
@@ -29,6 +29,10 @@ pub enum Issue {
     LimitReached,
     /// The domain resolves to an address that must never be routed.
     UnsafeAddress(IpAddr),
+    /// Tailscale takes this destination first. With an exit node, it takes all.
+    ShadowedByTailscale {
+        exit_node: Option<String>,
+    },
 }
 
 /// Computes the routes of every VPN. Earlier rules win equal prefixes.
@@ -42,8 +46,19 @@ pub fn plan(rules: &RuleSet, learned: &Learned, net: &LocalNet) -> RoutePlan {
                 learned.addresses(rule.id).map(IpNet::from).collect()
             }
         };
+        if let Some(tailscale) = &net.tailscale
+            && (tailscale.exit_node.is_some() || resolves_first(tailscale, &rule.target))
+        {
+            plan.issues.insert(rule.id, shadowed(tailscale));
+        }
         for prefix in prefixes {
-            let issue = if forbidden(&prefix, net).is_some() {
+            let taken = net
+                .tailscale
+                .as_ref()
+                .filter(|tailscale| tailscale.takes(&prefix));
+            let issue = if let Some(tailscale) = taken {
+                Some(shadowed(tailscale))
+            } else if forbidden(&prefix, net).is_some() {
                 Some(Issue::UnsafeAddress(prefix.addr()))
             } else if let Some((vpn, winner)) = owners.get(&prefix) {
                 (*vpn != &rule.vpn).then_some(Issue::Conflict { winner: *winner })
@@ -63,6 +78,22 @@ pub fn plan(rules: &RuleSet, learned: &Learned, net: &LocalNet) -> RoutePlan {
         }
     }
     plan
+}
+
+fn shadowed(tailscale: &TailscaleNet) -> Issue {
+    Issue::ShadowedByTailscale {
+        exit_node: tailscale.exit_node.clone(),
+    }
+}
+
+/// Whether Tailscale answers for names of this target. The longest domain
+/// wins, so names below its own still reach us.
+fn resolves_first(tailscale: &TailscaleNet, target: &Target) -> bool {
+    tailscale.dns.iter().any(|own| match target {
+        Target::Domain(name) => name == own,
+        Target::Wildcard(base) => is_within(own, base.as_str()),
+        Target::Net(_) => false,
+    })
 }
 
 /// The routes to apply now, given which VPNs are healthy.
@@ -196,6 +227,64 @@ mod tests {
         let plan = s.plan();
         assert_eq!(routes(&plan, "a"), ["198.51.100.0/24", "203.0.113.10/32"]);
         assert_eq!(plan.issues, BTreeMap::new());
+    }
+
+    fn tailscale(routes: &[&str], dns: &[&str]) -> TailscaleNet {
+        TailscaleNet {
+            routes: routes.iter().map(|r| r.parse().unwrap()).collect(),
+            dns: dns.iter().map(|d| d.parse().unwrap()).collect(),
+            exit_node: None,
+        }
+    }
+
+    #[test]
+    fn rule_inside_active_tailscale_routes_is_shadowed() {
+        let mut s = Setup::new(&[
+            ("203.0.113.0/25", "a"),
+            ("198.51.100.0/24", "a"),
+            ("a.example.com", "a"),
+        ]);
+        s.learn(2, [203, 0, 113, 9]);
+        s.learn(2, [192, 0, 2, 9]);
+        s.net.tailscale = Some(tailscale(&["203.0.113.0/24"], &[]));
+        let plan = s.plan();
+        assert_eq!(routes(&plan, "a"), ["192.0.2.9/32", "198.51.100.0/24"]);
+        let shadowed = Issue::ShadowedByTailscale { exit_node: None };
+        assert_eq!(
+            plan.issues,
+            BTreeMap::from([(s.id(0), shadowed.clone()), (s.id(2), shadowed)])
+        );
+    }
+
+    #[test]
+    fn names_tailscale_resolves_are_shadowed() {
+        let mut s = Setup::new(&[
+            ("corp.example.com", "a"),
+            ("*.example.com", "a"),
+            ("*.deep.corp.example.com", "a"),
+            ("example.com", "a"),
+        ]);
+        s.net.tailscale = Some(tailscale(&[], &["corp.example.com"]));
+        let issues: Vec<RuleId> = s.plan().issues.into_keys().collect();
+        // More specific names than Tailscale's still reach us, and so does the parent.
+        assert_eq!(issues, [s.id(0), s.id(1)]);
+    }
+
+    #[test]
+    fn exit_node_shadows_every_rule_but_keeps_the_plan() {
+        let mut s = Setup::new(&[("203.0.113.7", "a"), ("a.example.com", "b")]);
+        let mut net = tailscale(&[], &[]);
+        net.exit_node = Some("server".into());
+        s.net.tailscale = Some(net);
+        let plan = s.plan();
+        assert_eq!(routes(&plan, "a"), ["203.0.113.7/32"]);
+        let shadowed = Issue::ShadowedByTailscale {
+            exit_node: Some("server".into()),
+        };
+        assert_eq!(
+            plan.issues,
+            BTreeMap::from([(s.id(0), shadowed.clone()), (s.id(1), shadowed)])
+        );
     }
 
     #[test]

@@ -13,13 +13,14 @@ use futures_util::{StreamExt, stream::BoxStream};
 use ipnet::IpNet;
 use splitway::daemon::{
     Command, Daemon, Handle, Kernel, Notice, Outcome, Paths, Resolver, RuleState, RuleView,
-    Snapshot, VpnHealth,
+    Snapshot, System, VpnHealth,
 };
 use splitway_core::{Config, DomainName, LocalNet, VpnConfig, VpnId};
 use splitway_dns::Upstream;
 use splitway_nm::{
     FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel, VpnProfile, VpnState,
 };
+use splitway_tailscale::{Tailscale, TsError, TsProfile, TsProfileId, TsState, TsStatus};
 use tokio::{
     sync::{broadcast, mpsc},
     time::{Instant, sleep},
@@ -58,6 +59,10 @@ pub struct World {
     /// The kernel ignores our routes, as when another program outranks them.
     pub kernel_ignores_routes: bool,
     pub refuse_routes: bool,
+    pub tailscale: Option<TsStatus>,
+    /// What each Tailscale profile announces.
+    pub announced: BTreeMap<String, Vec<IpNet>>,
+    pub tailscale_hangs: bool,
     events: Option<mpsc::UnboundedSender<NmEvent>>,
     start: Instant,
 }
@@ -141,6 +146,7 @@ pub fn physical(dns: [u8; 4]) -> Physical {
             gateways: vec![[192, 0, 2, 1].into()],
             vpn_servers: vec![],
             subnets: vec!["192.0.2.0/24".parse().unwrap()],
+            tailscale: None,
         },
     }
 }
@@ -164,9 +170,37 @@ impl Fake {
             peers: HashSet::new(),
             kernel_ignores_routes: false,
             refuse_routes: false,
+            tailscale: None,
+            announced: BTreeMap::new(),
+            tailscale_hangs: false,
             events: None,
             start: Instant::now(),
         })))
+    }
+
+    /// Installs Tailscale with two profiles: `work`, active, and `home`.
+    pub fn with_tailscale(self) -> Self {
+        let profile = |id: &str, active| TsProfile {
+            id: TsProfileId(id.into()),
+            label: id.to_uppercase(),
+            active,
+        };
+        let mut world = self.world();
+        world.announced = BTreeMap::from([
+            ("work".into(), vec!["203.0.113.0/24".parse().unwrap()]),
+            ("home".into(), vec![]),
+        ]);
+        world.tailscale = Some(TsStatus {
+            state: TsState::Running,
+            profiles: vec![profile("work", true), profile("home", false)],
+            can_control: true,
+            can_switch: true,
+            exit_node: None,
+            routes: world.announced["work"].clone(),
+            dns_suffixes: vec![],
+        });
+        drop(world);
+        self
     }
 
     pub fn world(&self) -> MutexGuard<'_, World> {
@@ -322,6 +356,46 @@ impl Resolver for Fake {
     }
 }
 
+#[async_trait]
+impl Tailscale for Fake {
+    async fn status(&self) -> Result<TsStatus, TsError> {
+        if self.world().tailscale_hangs {
+            sleep(Duration::from_secs(5)).await;
+            return Err(TsError::Timeout);
+        }
+        self.world().tailscale.clone().ok_or(TsError::NotInstalled)
+    }
+
+    async fn set_up(&self, on: bool) -> Result<(), TsError> {
+        let mut world = self.world();
+        world.log(format!("tailscale {}", if on { "up" } else { "down" }));
+        let tailscale = world.tailscale.as_mut().ok_or(TsError::NotInstalled)?;
+        tailscale.state = if on {
+            TsState::Running
+        } else {
+            TsState::Stopped
+        };
+        Ok(())
+    }
+
+    async fn switch(&self, id: &TsProfileId) -> Result<(), TsError> {
+        sleep(Duration::from_secs(2)).await;
+        let mut world = self.world();
+        world.log(format!("tailscale switch {}", id.0));
+        let routes = world
+            .announced
+            .get(&id.0)
+            .cloned()
+            .ok_or(TsError::Failed("refused".into()))?;
+        let tailscale = world.tailscale.as_mut().ok_or(TsError::NotInstalled)?;
+        tailscale.routes = routes;
+        for profile in &mut tailscale.profiles {
+            profile.active = profile.id == *id;
+        }
+        Ok(())
+    }
+}
+
 /// A daemon on a fake system, and what a test needs to poke it.
 pub struct Rig {
     pub fake: Fake,
@@ -380,13 +454,12 @@ impl Rig {
             state: dir.path().join("state.json"),
         };
         let resolver = Arc::new(fake.clone());
-        let daemon = Daemon::spawn(
-            config,
-            Arc::new(fake.clone()),
-            Arc::new(fake.clone()),
-            |_| resolver,
-            paths,
-        );
+        let system = System {
+            network: Arc::new(fake.clone()),
+            kernel: Arc::new(fake.clone()),
+            tailscale: Arc::new(fake.clone()),
+        };
+        let daemon = Daemon::spawn(config, system, |_| resolver, paths);
         let notices = daemon.notices();
         let rig = Self {
             fake,

@@ -14,5 +14,5 @@ pub use config::{Config, ConfigError, VpnConfig};
 pub use learned::Learned;
 pub use matcher::{match_name, routing_domains};
 pub use plan::{Issue, MAX_ROUTES_PER_VPN, RoutePlan, effective, plan};
-pub use rule::{LocalNet, Rule, RuleError, RuleId, RuleSet, VpnId, Warning};
+pub use rule::{LocalNet, Rule, RuleError, RuleId, RuleSet, TailscaleNet, VpnId, Warning};
 pub use target::{DomainName, Target};

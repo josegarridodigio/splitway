@@ -8,6 +8,7 @@ use splitway::daemon::{Command, CommandError, Notice, RuleState, VpnHealth};
 use splitway_core::{Config, VpnConfig, VpnId, Warning};
 use splitway_dns::{Policy, Route};
 use splitway_nm::VpnState;
+use splitway_tailscale::{TsProfileId, TsState};
 use support::{ALWAYS_ON, Fake, ORIGINAL, OnConnect, Rig, config, office, physical};
 
 /// The route to the VPN's own DNS server, present while it is connected.
@@ -518,4 +519,141 @@ async fn shutdown_returns_dns_to_normal() {
     );
     // An answer still in flight must not hang.
     policy.learned(splitway_core::RuleId(1), &[]).await;
+}
+
+async fn with_tailscale(rules: &[(&str, &str)]) -> Rig {
+    Rig::with(
+        Fake::new().with_tailscale(),
+        config(rules, &["office"]),
+        tempfile::tempdir().unwrap(),
+    )
+    .await
+}
+
+fn switch_to(id: &str) -> Command {
+    Command::SwitchTailscale(TsProfileId(id.into()))
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_tailscale_there_is_nothing_to_show() {
+    let rig = Rig::start(&[]).await;
+    assert_eq!(rig.snapshot().tailscale, None);
+    assert!(rig.add("100.100.100.100").await.changed);
+    let refused = rig.daemon.send(Command::SetTailscaleOn(true)).await;
+    assert!(
+        matches!(refused, Err(CommandError::Tailscale(_))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn switching_profile_recomputes_shadowed_rules() {
+    let rig = with_tailscale(&[("203.0.113.7", "office"), ("198.51.100.7", "office")]).await;
+    assert_eq!(
+        (rig.state(0), rig.state(1)),
+        (RuleState::Shadowed, RuleState::ViaVpn)
+    );
+    let forbidden = Command::AddRule {
+        target: "100.64.0.9".into(),
+        vpn: office(),
+    };
+    assert!(matches!(
+        rig.daemon.send(forbidden).await,
+        Err(CommandError::Forbidden(_))
+    ));
+
+    assert!(rig.send(switch_to("home")).await.changed);
+    assert_eq!(
+        (rig.state(0), rig.state(1)),
+        (RuleState::ViaVpn, RuleState::ViaVpn)
+    );
+    let active = |rig: &Rig| {
+        rig.snapshot()
+            .tailscale
+            .unwrap()
+            .profiles
+            .into_iter()
+            .find(|p| p.active)
+            .unwrap()
+            .label
+    };
+    assert_eq!(active(&rig), "HOME");
+    assert!(!rig.send(switch_to("home")).await.changed);
+    rig.send(switch_to("work")).await;
+    assert_eq!(rig.state(0), RuleState::Shadowed);
+
+    assert_eq!(
+        rig.daemon.send(switch_to("nope")).await,
+        Err(CommandError::UnknownProfile)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_exit_node_shadows_every_rule_and_says_which() {
+    let rig = with_tailscale(&[("198.51.100.7", "office")]).await;
+    rig.fake.world().tailscale.as_mut().unwrap().exit_node = Some("server".into());
+    rig.wait(16).await;
+    assert_eq!(rig.state(0), RuleState::Shadowed);
+    assert!(rig.rule(0).detail.unwrap().contains("server"));
+    rig.fake.world().tailscale.as_mut().unwrap().exit_node = None;
+    rig.wait(16).await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+}
+
+#[tokio::test(start_paused = true)]
+async fn tailscale_is_turned_on_and_off() {
+    let rig = with_tailscale(&[]).await;
+    assert!(!rig.send(Command::SetTailscaleOn(true)).await.changed);
+    assert!(rig.send(Command::SetTailscaleOn(false)).await.changed);
+    assert_eq!(rig.snapshot().tailscale.unwrap().state, TsState::Stopped);
+    rig.fake.world().tailscale.as_mut().unwrap().can_control = false;
+    rig.wait(16).await;
+    let refused = rig.daemon.send(Command::SetTailscaleOn(true)).await;
+    assert_eq!(refused, Err(CommandError::TailscaleReadOnly));
+    assert_eq!(
+        rig.daemon.send(switch_to("home")).await,
+        Err(CommandError::TailscaleReadOnly)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn switching_is_refused_when_profiles_cannot_be_read() {
+    let rig = with_tailscale(&[]).await;
+    rig.fake.world().tailscale.as_mut().unwrap().can_switch = false;
+    rig.wait(16).await;
+    let refused = rig.daemon.send(switch_to("home")).await;
+    assert!(
+        matches!(refused, Err(CommandError::Tailscale(_))),
+        "{refused:?}"
+    );
+    assert!(rig.send(Command::SetTailscaleOn(false)).await.changed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hung_tailscale_never_blocks_rules() {
+    let rig = with_tailscale(&[]).await;
+    rig.fake.world().tailscale_hangs = true;
+    rig.wait(15).await;
+    for last in 0..10 {
+        let start = tokio::time::Instant::now();
+        rig.add(&format!("198.51.100.{}", 100 + last)).await;
+        assert!(start.elapsed() < Duration::from_millis(50));
+        rig.wait(1).await;
+    }
+    // What was known stays until there is news.
+    assert_eq!(rig.snapshot().tailscale.unwrap().state, TsState::Running);
+}
+
+#[tokio::test(start_paused = true)]
+async fn rules_can_change_while_a_profile_switches() {
+    let rig = with_tailscale(&[]).await;
+    let daemon = rig.daemon.clone();
+    let switching = tokio::spawn(async move { daemon.send(switch_to("home")).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(rig.snapshot().tailscale.unwrap().state, TsState::Starting);
+    let start = tokio::time::Instant::now();
+    rig.add("198.51.100.7").await;
+    assert!(start.elapsed() < Duration::from_millis(50));
+    assert!(switching.await.unwrap().unwrap().changed);
+    assert_eq!(rig.snapshot().tailscale.unwrap().state, TsState::Running);
 }

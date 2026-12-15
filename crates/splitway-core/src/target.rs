@@ -3,11 +3,12 @@
 use std::{fmt, net::IpAddr, str::FromStr};
 
 use ipnet::IpNet;
+use serde::Serialize;
 
 use crate::RuleError;
 
 /// A lowercase ASCII (punycode) domain name without a trailing dot.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct DomainName(String);
 
 impl DomainName {

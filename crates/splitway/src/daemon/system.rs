@@ -36,7 +36,7 @@ impl Engine {
     }
 
     async fn read_network(&mut self) -> Result<(), NmError> {
-        let network = self.outside.network.clone();
+        let network = self.outside.system.network.clone();
         let profiles = network.profiles().await?;
         self.vpns
             .retain(|id, _| profiles.iter().any(|profile| profile.id == *id));
@@ -162,6 +162,7 @@ impl Engine {
             }
             match self
                 .outside
+                .system
                 .network
                 .apply_routes(tunnel, &add, &remove)
                 .await
@@ -194,7 +195,7 @@ impl Engine {
         if self.domains.as_ref() == Some(&domains) {
             return;
         }
-        match self.outside.network.ensure_dns_tun(&domains).await {
+        match self.outside.system.network.ensure_dns_tun(&domains).await {
             Ok(()) => self.domains = Some(domains),
             Err(error) => {
                 warn!(%error, "the DNS device could not be set up");

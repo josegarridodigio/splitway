@@ -20,9 +20,10 @@ use tokio::{
 use tracing::{info, warn};
 
 use super::{
-    DaemonPolicy, Input, Kernel, Notice, Outcome, Paths, Resolver, Snapshot,
+    Command, DaemonPolicy, Input, Notice, Outcome, Paths, Resolver, Snapshot, System,
     health::{Health, PROBE_INTERVAL},
     state::State,
+    tailscale::Watch,
     vpn::{Outage, Vpn},
 };
 
@@ -41,8 +42,7 @@ pub(super) const REPAIR: Duration = Duration::from_mins(1);
 
 /// What the daemon acts on.
 pub(super) struct Outside {
-    pub(super) network: Arc<dyn Network>,
-    pub(super) kernel: Arc<dyn Kernel>,
+    pub(super) system: System,
     pub(super) resolver: Arc<dyn Resolver>,
 }
 
@@ -60,6 +60,7 @@ pub(super) struct Engine {
     pub(super) stored: State,
     pub(super) vpns: BTreeMap<VpnId, Vpn>,
     pub(super) physical: Option<Physical>,
+    pub(super) tailscale: Watch,
     /// The domains the DNS device has, unless it has to be set up again.
     pub(super) domains: Option<BTreeSet<DomainName>>,
     pub(super) removed: Option<(usize, Rule)>,
@@ -81,7 +82,7 @@ pub(super) async fn run(
     mut inbox: mpsc::Receiver<Input>,
     paths: Paths,
 ) {
-    let mut events = subscribe(&outside.network).await;
+    let mut events = subscribe(&outside.system.network).await;
     let mut engine = Engine::new(config, outside, out, paths);
     engine.start().await;
     loop {
@@ -102,7 +103,7 @@ pub(super) async fn run(
                     engine.observe(event);
                 } else {
                     tokio::time::sleep(RETRY).await;
-                    events = subscribe(&engine.outside.network).await;
+                    events = subscribe(&engine.outside.system.network).await;
                     engine.observe(NmEvent::Restarted);
                 }
             }
@@ -141,6 +142,7 @@ impl Engine {
             state,
             vpns: BTreeMap::new(),
             physical: None,
+            tailscale: Watch::new(),
             domains: None,
             removed: None,
             refused: BTreeSet::new(),
@@ -172,7 +174,7 @@ impl Engine {
     }
 
     async fn shut_down(&mut self) {
-        if let Err(error) = self.outside.network.remove_dns_tun().await {
+        if let Err(error) = self.outside.system.network.remove_dns_tun().await {
             warn!(%error, "the DNS device could not be removed");
         }
         self.store();
@@ -183,7 +185,11 @@ impl Engine {
     }
 
     pub(super) fn local(&self) -> LocalNet {
-        self.physical.as_ref().map_or_default(|p| p.local.clone())
+        let local = self.physical.as_ref().map_or_default(|p| p.local.clone());
+        LocalNet {
+            tailscale: self.tailscale.net(),
+            ..local
+        }
     }
 
     // Deadlines
@@ -191,6 +197,7 @@ impl Engine {
     fn next_deadline(&self) -> Instant {
         let mut next = self.refresh_names_at.min(self.expire_at);
         next = self.sync_at.map_or(next, |at| at.min(next));
+        next = self.tailscale.poll_at.map_or(next, |at| at.min(next));
         for vpn in self.vpns.values() {
             if !self.suspended {
                 next = vpn.retry_at.map_or(next, |at| at.min(next));
@@ -211,6 +218,7 @@ impl Engine {
             self.sync().await;
         }
         self.reconnect_due().await;
+        self.poll_tailscale_due();
         self.announce_outages();
         self.probe_due();
         if due(Some(self.refresh_names_at)) {
@@ -247,7 +255,7 @@ impl Engine {
             }
         }
         for id in to_connect {
-            if let Err(error) = self.outside.network.connect(&id).await {
+            if let Err(error) = self.outside.system.network.connect(&id).await {
                 warn!(%error, "a VPN could not be connected");
             }
             self.sync_in(SETTLE);
@@ -313,7 +321,7 @@ impl Engine {
     }
 
     async fn expire(&mut self) {
-        match self.outside.kernel.tcp_peers() {
+        match self.outside.system.kernel.tcp_peers() {
             Ok(in_use) => {
                 self.state.learned.expire(SystemTime::now(), &in_use);
                 self.apply().await;
@@ -401,11 +409,16 @@ impl Engine {
                 self.state.applied.clear();
             }
         }
+        self.tailscale.poll_soon();
         self.sync_in(SETTLE);
     }
 
     async fn receive(&mut self, input: Input) {
         match input {
+            Input::Command(
+                command @ (Command::SetTailscaleOn(_) | Command::SwitchTailscale(_)),
+                reply,
+            ) => self.command_tailscale(command, reply).await,
             Input::Command(command, reply) => {
                 let result = self.execute(command).await;
                 if matches!(result, Ok(Outcome { changed: true, .. })) {
@@ -451,6 +464,13 @@ impl Engine {
                     self.refresh_names_at = now + SETTLE;
                     self.sync_in(SETTLE);
                 }
+            }
+            Input::Tailscale {
+                turn,
+                status,
+                action,
+            } => {
+                self.tailscale_answered(turn, status, action).await;
             }
             // Handled by the loop, which ends with it.
             Input::Shutdown(_) => {}

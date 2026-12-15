@@ -1,0 +1,15 @@
+{
+  "BackendState": "Running",
+  "HaveNodeKey": true,
+  "MagicDNSSuffix": "tail0000.ts.net",
+  "CurrentTailnet": { "Name": "example.com", "MagicDNSSuffix": "tail0000.ts.net", "MagicDNSEnabled": true },
+  "Self": { "HostName": "laptop", "PublicKey": "nodekey:SECRET-self" },
+  "Peer": {
+    "nodekey:SECRET-a": {
+      "HostName": "router", "PublicKey": "nodekey:SECRET-a", "ExitNode": false,
+      "AllowedIPs": ["100.64.0.2/32", "203.0.113.0/24"],
+      "PrimaryRoutes": ["203.0.113.0/24", "0.0.0.0/0", "::/0"]
+    },
+    "nodekey:SECRET-b": { "HostName": "server", "PublicKey": "nodekey:SECRET-b", "ExitNode": false }
+  }
+}

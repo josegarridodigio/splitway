@@ -1,0 +1,1 @@
+{ "TailscaleDNS": true, "SplitDNSRoutes": { "ts.net.": [], "corp.example.com.": [{ "Addr": "198.51.100.53" }] }, "SearchDomains": ["tail0000.ts.net"] }

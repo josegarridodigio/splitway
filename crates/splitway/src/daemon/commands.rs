@@ -63,6 +63,8 @@ impl Engine {
             }
             Command::SetVpnOn(id, on) => self.set_vpn_on(&id, on).await,
             Command::SetVpnConfig(id, config) => self.set_vpn_config(id, config).await,
+            // The engine takes these apart, because they must not block it.
+            Command::SetTailscaleOn(_) | Command::SwitchTailscale(_) => Ok(unchanged),
             Command::SetNotifications(notifications) => {
                 if self.config.notifications == notifications {
                     return Ok(unchanged);
@@ -114,7 +116,7 @@ impl Engine {
     }
 
     async fn set_vpn_on(&mut self, id: &VpnId, on: bool) -> Result<Outcome, CommandError> {
-        let network = self.outside.network.clone();
+        let network = self.outside.system.network.clone();
         let vpn = self.vpns.get_mut(id).ok_or(CommandError::UnknownVpn)?;
         let is_on = vpn.state != VpnState::Down;
         if on {
@@ -180,7 +182,7 @@ impl Engine {
 
     /// Stops a VPN from carrying all traffic, reconnecting it if it already does.
     pub(super) async fn split(&mut self, id: &VpnId) -> Result<(), NmError> {
-        let was = self.outside.network.manage(id).await?;
+        let was = self.outside.system.network.manage(id).await?;
         let was_split = was.never_default4 && was.never_default6;
         // Only the first value is the user's: later ones may be our own.
         self.state.saved.entry(id.clone()).or_insert(was);
@@ -195,7 +197,7 @@ impl Engine {
     /// Gives a VPN its original settings back, reconnecting it to apply them.
     async fn unsplit(&mut self, id: &VpnId) -> Result<(), NmError> {
         if let Some(saved) = self.state.saved.get(id).copied() {
-            self.outside.network.restore(id, &saved).await?;
+            self.outside.system.network.restore(id, &saved).await?;
             self.state.saved.remove(id);
             self.store();
             if !(saved.never_default4 && saved.never_default6) {
@@ -213,7 +215,7 @@ impl Engine {
             return Ok(());
         }
         vpn.expect_restart();
-        self.outside.network.disconnect(id).await
+        self.outside.system.network.disconnect(id).await
     }
 
     fn commit(&mut self, config: Config) -> Result<(), CommandError> {

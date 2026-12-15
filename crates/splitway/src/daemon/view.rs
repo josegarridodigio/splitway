@@ -43,6 +43,7 @@ impl Engine {
         let snapshot = Snapshot {
             vpns: vpns.collect(),
             rules,
+            tailscale: self.tailscale.status.clone(),
             notifications: self.config.notifications,
         };
         self.out.publish.send_if_modified(|current| {
@@ -102,6 +103,13 @@ impl Engine {
                 let detail = format!("it resolves to {ip}, which must stay on the local network");
                 return (RuleState::Error, Some(detail));
             }
+            Some(Issue::ShadowedByTailscale { exit_node }) => {
+                let detail = exit_node.as_ref().map_or_else(
+                    || "Tailscale already routes or resolves it".to_owned(),
+                    |node| format!("Tailscale sends all traffic through {node}"),
+                );
+                return (RuleState::Shadowed, Some(detail));
+            }
             None => {}
         }
         let Some(vpn) = self.vpns.get(&rule.vpn) else {
@@ -132,7 +140,7 @@ impl Engine {
             return (RuleState::Pending, None);
         }
         for ip in destinations {
-            match self.outside.kernel.route_interface(ip) {
+            match self.outside.system.kernel.route_interface(ip) {
                 Ok(interface) if interface == tunnel.interface => {}
                 Ok(interface) => {
                     broken.insert(rule.vpn.clone());

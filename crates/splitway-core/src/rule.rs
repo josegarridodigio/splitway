@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 
-use crate::Target;
+use crate::{DomainName, Target};
 
 /// The UUID of a NetworkManager VPN profile.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -28,6 +28,34 @@ pub struct LocalNet {
     pub gateways: Vec<IpAddr>,
     pub vpn_servers: Vec<IpAddr>,
     pub subnets: Vec<IpNet>,
+    /// Present when Tailscale is installed.
+    pub tailscale: Option<TailscaleNet>,
+}
+
+/// What Tailscale takes for itself. Its routes outrank Splitway's.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TailscaleNet {
+    /// Subnets that other devices of the active profile announce.
+    pub routes: Vec<IpNet>,
+    /// Domains the active profile resolves by itself.
+    pub dns: Vec<DomainName>,
+    /// The device all traffic goes through, if one was chosen.
+    pub exit_node: Option<String>,
+}
+
+impl TailscaleNet {
+    /// Whether Tailscale routes the whole range by itself.
+    pub(crate) fn takes(&self, range: &IpNet) -> bool {
+        is_tailscale_range(range) || self.routes.iter().any(|own| own.contains(range))
+    }
+}
+
+/// The addresses Tailscale gives to devices and services.
+fn is_tailscale_range(range: &IpNet) -> bool {
+    let fixed = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"];
+    fixed
+        .iter()
+        .any(|own| own.parse().is_ok_and(|own: IpNet| own.contains(range)))
 }
 
 /// Something worth telling the user about a rule that was accepted.
@@ -69,6 +97,14 @@ impl RuleSet {
             return Err(RuleError::Duplicate(existing.id));
         }
         let mut warnings = Vec::new();
+        if let Target::Domain(name) | Target::Wildcard(name) = &target
+            && net.tailscale.is_some()
+            && is_within(name, "ts.net")
+        {
+            return Err(RuleError::Forbidden(
+                "Tailscale resolves and routes its own names",
+            ));
+        }
         if let Target::Net(range) = &target {
             if let Some(reason) = forbidden(range, net) {
                 return Err(RuleError::Forbidden(reason));
@@ -133,6 +169,12 @@ impl RuleSet {
     }
 }
 
+/// Whether `name` is `domain` or one of its subdomains.
+pub(crate) fn is_within(name: &DomainName, domain: &str) -> bool {
+    let rest = name.as_str().strip_suffix(domain);
+    rest.is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+}
+
 pub(crate) fn overlaps(a: &IpNet, b: &IpNet) -> bool {
     a.contains(b) || b.contains(a)
 }
@@ -160,6 +202,9 @@ pub(crate) fn forbidden(range: &IpNet, net: &LocalNet) -> Option<&'static str> {
     });
     if let Some((_, reason)) = reserved {
         return Some(reason);
+    }
+    if net.tailscale.is_some() && is_tailscale_range(range) {
+        return Some("it belongs to Tailscale");
     }
     if net.gateways.iter().any(|ip| range.contains(ip)) {
         return Some("it contains your router");
@@ -195,7 +240,7 @@ mod tests {
         let net = LocalNet {
             gateways: vec!["192.0.2.1".parse().unwrap()],
             vpn_servers: vec!["203.0.113.9".parse().unwrap()],
-            subnets: vec![],
+            ..LocalNet::default()
         };
         for target in [
             "0.0.0.0/0",
@@ -221,6 +266,29 @@ mod tests {
             );
         }
         assert!(add(&mut RuleSet::default(), "192.0.2.2", &net).is_ok());
+    }
+
+    #[test]
+    fn refuses_tailscale_ranges_when_it_is_installed() {
+        let with = LocalNet {
+            tailscale: Some(TailscaleNet::default()),
+            ..LocalNet::default()
+        };
+        for target in [
+            "100.64.0.0/10",
+            "100.100.100.100",
+            "fd7a:115c:a1e0::1",
+            "host.tail0000.ts.net",
+            "*.ts.net",
+        ] {
+            let result = add(&mut RuleSet::default(), target, &with);
+            assert!(
+                matches!(result, Err(RuleError::Forbidden(_))),
+                "{target} gave {result:?}"
+            );
+            assert!(add(&mut RuleSet::default(), target, &LocalNet::default()).is_ok());
+        }
+        assert!(add(&mut RuleSet::default(), "notts.net", &with).is_ok());
     }
 
     #[test]

@@ -8,10 +8,11 @@ mod policy;
 mod reconnect;
 mod state;
 mod system;
+mod tailscale;
 mod view;
 mod vpn;
 
-use std::{net::IpAddr, path::PathBuf, sync::Arc};
+use std::{fmt, net::IpAddr, path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use ipnet::IpNet;
@@ -19,6 +20,7 @@ use serde::Serialize;
 use splitway_core::{Config, DomainName, RuleId, VpnConfig, VpnId, Warning};
 use splitway_dns::Upstream;
 use splitway_nm::Network;
+use splitway_tailscale::{Tailscale, TsError, TsProfileId, TsStatus};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 pub use kernel::{Kernel, Netlink};
@@ -38,6 +40,8 @@ pub enum Command {
     SetVpnOn(VpnId, bool),
     SetVpnConfig(VpnId, VpnConfig),
     SetNotifications(bool),
+    SetTailscaleOn(bool),
+    SwitchTailscale(TsProfileId),
 }
 
 /// What a command did.
@@ -67,6 +71,12 @@ pub enum CommandError {
     Storage(String),
     #[error("{0}")]
     Network(String),
+    #[error("{0}")]
+    Tailscale(String),
+    #[error("this user may not control Tailscale")]
+    TailscaleReadOnly,
+    #[error("there is no such Tailscale profile")]
+    UnknownProfile,
     #[error("the daemon is stopping")]
     Stopped,
 }
@@ -82,6 +92,8 @@ pub enum RuleState {
     /// No address is known yet, or its route is not in place yet.
     Pending,
     Conflict,
+    /// Tailscale takes the destination before Splitway can.
+    Shadowed,
     Error,
 }
 
@@ -125,6 +137,8 @@ pub struct RuleView {
 pub struct Snapshot {
     pub vpns: Vec<VpnView>,
     pub rules: Vec<RuleView>,
+    /// Absent when Tailscale is not installed.
+    pub tailscale: Option<TsStatus>,
     pub notifications: bool,
 }
 
@@ -146,6 +160,20 @@ pub trait Resolver: Send + Sync {
     async fn refresh(&self, name: &DomainName);
 }
 
+/// The parts of the system the daemon works with.
+#[derive(Clone)]
+pub struct System {
+    pub network: Arc<dyn Network>,
+    pub kernel: Arc<dyn Kernel>,
+    pub tailscale: Arc<dyn Tailscale>,
+}
+
+impl fmt::Debug for System {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("System").finish_non_exhaustive()
+    }
+}
+
 /// Where the daemon keeps its files.
 #[derive(Debug, Clone)]
 pub struct Paths {
@@ -153,10 +181,13 @@ pub struct Paths {
     pub state: PathBuf,
 }
 
+/// Where the answer to a command goes.
+type Reply = oneshot::Sender<Result<Outcome, CommandError>>;
+
 /// What the engine receives from outside.
 #[derive(Debug)]
 enum Input {
-    Command(Command, oneshot::Sender<Result<Outcome, CommandError>>),
+    Command(Command, Reply),
     Learned(
         RuleId,
         Vec<(IpAddr, std::time::Duration)>,
@@ -168,6 +199,13 @@ enum Input {
         alive: bool,
     },
     Suspending(bool),
+    Tailscale {
+        /// Which request this answers; older answers are out of date.
+        turn: u64,
+        status: Result<TsStatus, TsError>,
+        /// The action that was carried out first, and who is waiting for it.
+        action: Option<(Result<(), TsError>, Reply)>,
+    },
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -187,8 +225,7 @@ impl Daemon {
     /// Starts the daemon with a configuration already loaded.
     pub fn spawn(
         config: Config,
-        network: Arc<dyn Network>,
-        kernel: Arc<dyn Kernel>,
+        system: System,
         resolver: impl FnOnce(DaemonPolicy) -> Arc<dyn Resolver>,
         paths: Paths,
     ) -> Handle {
@@ -197,11 +234,7 @@ impl Daemon {
         let (notices, _) = broadcast::channel(16);
         let policy = DaemonPolicy::new(&input);
         let resolver = resolver(policy.clone());
-        let outside = engine::Outside {
-            network,
-            kernel,
-            resolver,
-        };
+        let outside = engine::Outside { system, resolver };
         let outputs = engine::Outputs {
             input: input.downgrade(),
             publish,

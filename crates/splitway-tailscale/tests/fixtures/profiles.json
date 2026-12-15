@@ -1,0 +1,6 @@
+[
+  { "id": "aaaa", "nickname": "ana@example.com", "tailnet": "example.com", "account": "ana@example.com", "selected": false },
+  { "id": "bbbb", "nickname": "bot@example.com", "tailnet": "example.com", "account": "bot@example.com", "selected": true },
+  { "id": "cccc", "nickname": "Home", "tailnet": "example.net", "account": "ana@example.net", "selected": false },
+  { "id": "dddd", "nickname": "", "tailnet": "example.org", "account": "ana@example.org", "selected": false }
+]

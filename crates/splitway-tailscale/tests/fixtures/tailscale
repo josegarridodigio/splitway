@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stands in for the real command. A test links it into a directory of its own,
+# next to the answers it should give.
+here=$(dirname "$0")
+case "$*" in
+    "status --json") file=status ;;
+    "get --json") file=get ;;
+    "dns status --json") file=dns ;;
+    "switch --list --json") file=profiles ;;
+    *)
+        echo "$*" >>"$here/calls"
+        if [ -f "$here/refusal" ]; then
+            cat "$here/refusal" >&2
+            exit 1
+        fi
+        exit 0
+        ;;
+esac
+[ -f "$here/hang" ] && exec sleep 60
+exec cat "$here/$file.json"
