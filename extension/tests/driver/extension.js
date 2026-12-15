@@ -154,6 +154,9 @@ export default class Driver extends Extension {
         await until('the state', () => client.status?.rules.length === 5);
         const rows = () => [...indicator._rules._items.values()];
         check('a row for each rule', rows().length === 5);
+        // The shell translates nothing of ours without its own language pack.
+        const spanish = GLib.getenv('LANG').startsWith('es');
+        check('the menu speaks the language', spanish === (indicator._t.gettext('All traffic') !== 'All traffic'));
         check('a switch for the VPN', indicator._vpns.size === 1);
         check('names for screen readers', rows().every(row => row.accessible_name.includes(row.label.text)));
         check('addresses are counted', rows()[1]._state.text.includes('· 3 '));

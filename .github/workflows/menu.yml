@@ -23,7 +23,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/packages
         with:
-          names: gnome-shell at-spi2-core gjs gir1.2-adw-1 adwaita-icon-theme fonts-noto-core gettext dbus locales
+          names: >-
+            gnome-shell at-spi2-core gjs gir1.2-adw-1 adwaita-icon-theme fonts-noto-core gettext dbus locales
+            language-pack-gnome-es
       - run: sudo locale-gen es_ES.UTF-8
       - run: gnome-shell --version
       - run: scripts/test-extension.sh pictures
