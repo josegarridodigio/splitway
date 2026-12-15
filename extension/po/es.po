@@ -1,0 +1,590 @@
+# Spanish translation of Splitway.
+# Copyright (C) 2026 Jose Antonio Garrido
+# This file is distributed under the same license as the splitway package.
+msgid ""
+msgstr ""
+"Project-Id-Version: splitway\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: 2026-12-15 12:00+0100\n"
+"Last-Translator: Jose Antonio Garrido <josegarrido@digio.es>\n"
+"Language-Team: Spanish\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: lib/adder.js
+msgid "Add a domain or address"
+msgstr "Añade un dominio o una dirección"
+
+#: lib/adder.js
+msgid "Add"
+msgstr "Añadir"
+
+#: lib/adder.js
+#, javascript-format
+msgid "Add through %s"
+msgstr "Añadir por %s"
+
+#: lib/adder.js
+msgid "Added. It overlaps your local network, which keeps its own addresses"
+msgstr ""
+"Añadido. Se solapa con tu red local, que conserva sus propias direcciones"
+
+#: lib/format.js lib/menu.js lib/prefs/common.js
+msgid "Splitway is not running"
+msgstr "Splitway no está en marcha"
+
+#: lib/format.js
+msgid "Splitway: connected"
+msgstr "Splitway: conectado"
+
+#: lib/format.js
+msgid "Splitway: something needs attention"
+msgstr "Splitway: algo requiere tu atención"
+
+#: lib/format.js
+msgid "Splitway: disconnected"
+msgstr "Splitway: desconectado"
+
+#: lib/format.js
+#, javascript-format
+msgid "%d address"
+msgid_plural "%d addresses"
+msgstr[0] "%d dirección"
+msgstr[1] "%d direcciones"
+
+#: lib/format.js
+#, javascript-format
+msgid "%s already sends the same addresses through %s"
+msgstr "%s ya envía las mismas direcciones por %s"
+
+#: lib/format.js
+msgid "Its VPN has reached the limit of addresses"
+msgstr "Su VPN ha llegado al límite de direcciones"
+
+#: lib/format.js
+#, javascript-format
+msgid "It leads to %s, which has to stay on the local network"
+msgstr "Lleva a %s, que debe quedarse en la red local"
+
+#: lib/format.js
+msgid "Its VPN no longer exists"
+msgstr "Su VPN ya no existe"
+
+#: lib/format.js
+msgid "Tailscale already takes care of it"
+msgstr "Tailscale ya se encarga de él"
+
+#: lib/format.js
+#, javascript-format
+msgid "Tailscale sends all traffic through %s"
+msgstr "Tailscale envía todo el tráfico por %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "%s leaves through %s"
+msgstr "%s sale por %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "%s has no route"
+msgstr "%s no tiene ruta"
+
+#: lib/format.js
+msgid "missing VPN"
+msgstr "falta la VPN"
+
+#: lib/format.js
+msgid "Off"
+msgstr "Desactivado"
+
+#: lib/format.js
+msgid "Direct"
+msgstr "Directo"
+
+#: lib/format.js
+msgid "Waiting"
+msgstr "En espera"
+
+#: lib/format.js
+msgid "No address is known yet"
+msgstr "Aún no se conoce ninguna dirección"
+
+#: lib/format.js
+msgid "Conflict"
+msgstr "Conflicto"
+
+#: lib/format.js
+msgid "Error"
+msgstr "Error"
+
+#: lib/format.js
+msgid "Disconnected"
+msgstr "Desconectada"
+
+#: lib/format.js
+msgid "Connecting…"
+msgstr "Conectando…"
+
+#: lib/format.js
+msgid "Waiting for your password"
+msgstr "Esperando tu contraseña"
+
+#: lib/format.js
+msgid "Connected"
+msgstr "Conectada"
+
+#: lib/format.js
+msgid "Connected, but not answering"
+msgstr "Conectada, pero no responde"
+
+#: lib/format.js
+msgid "The password was rejected"
+msgstr "La contraseña ha sido rechazada"
+
+#: lib/format.js
+#, javascript-format
+msgid "All traffic goes through %s"
+msgstr "Todo el tráfico va por %s"
+
+#: lib/format.js
+msgctxt "Tailscale"
+msgid "Disconnected"
+msgstr "Desconectado"
+
+#: lib/format.js
+msgid "Log in from Tailscale"
+msgstr "Inicia sesión desde Tailscale"
+
+#: lib/format.js
+msgctxt "Tailscale"
+msgid "Connected"
+msgstr "Conectado"
+
+#: lib/format.js
+msgid "Write an address, a range, a domain or a wildcard such as *.example.com"
+msgstr ""
+"Escribe una dirección, un rango, un dominio o un comodín como *.example.com"
+
+#: lib/format.js
+msgid "That destination has to stay on the local network"
+msgstr "Ese destino debe quedarse en la red local"
+
+#: lib/format.js
+msgid "That destination is already in the list, for another VPN"
+msgstr "Ese destino ya está en la lista, con otra VPN"
+
+#: lib/format.js
+msgid "That VPN no longer exists"
+msgstr "Esa VPN ya no existe"
+
+#: lib/format.js
+msgid "That destination is no longer in the list"
+msgstr "Ese destino ya no está en la lista"
+
+#: lib/format.js
+msgid "That Tailscale profile no longer exists"
+msgstr "Ese perfil de Tailscale ya no existe"
+
+#: lib/format.js
+msgid "There is nothing to bring back"
+msgstr "No hay nada que recuperar"
+
+#: lib/format.js
+msgid "Your user may not control Tailscale"
+msgstr "Tu usuario no puede controlar Tailscale"
+
+#: lib/format.js
+msgid "This has to be confirmed"
+msgstr "Hay que confirmarlo"
+
+#: lib/format.js
+msgid "The configuration could not be saved"
+msgstr "No se ha podido guardar la configuración"
+
+#: lib/format.js
+msgid "The network refused the change"
+msgstr "La red ha rechazado el cambio"
+
+#: lib/format.js
+msgid "Tailscale refused the change"
+msgstr "Tailscale ha rechazado el cambio"
+
+#: lib/format.js
+msgid "The system could not start or change the service"
+msgstr "El sistema no ha podido iniciar o cambiar el servicio"
+
+#: lib/format.js
+msgid "Something unexpected happened"
+msgstr "Ha ocurrido algo inesperado"
+
+#: lib/format.js
+#, javascript-format
+msgid "Added %s"
+msgstr "Añadido %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Removed %s"
+msgstr "Eliminado %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Brought back %s"
+msgstr "Recuperado %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Turned on %s"
+msgstr "Activado %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Turned off %s"
+msgstr "Desactivado %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Connected %s"
+msgstr "Conectada %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Disconnected %s"
+msgstr "Desconectada %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Changed the settings of %s"
+msgstr "Cambiados los ajustes de %s"
+
+#: lib/format.js
+msgid "Turned on notifications"
+msgstr "Activadas las notificaciones"
+
+#: lib/format.js
+msgid "Turned off notifications"
+msgstr "Desactivadas las notificaciones"
+
+#: lib/format.js
+msgid "Replaced the whole configuration"
+msgstr "Sustituida toda la configuración"
+
+#: lib/format.js
+msgid "Turned on Tailscale"
+msgstr "Encendido Tailscale"
+
+#: lib/format.js
+msgid "Turned off Tailscale"
+msgstr "Apagado Tailscale"
+
+#: lib/format.js
+#, javascript-format
+msgid "Changed the Tailscale profile to %s"
+msgstr "Cambiado el perfil de Tailscale a %s"
+
+#: lib/format.js
+msgid "You, from the desktop"
+msgstr "Tú, desde el escritorio"
+
+#: lib/format.js
+msgid "Command line"
+msgstr "Línea de comandos"
+
+#: lib/format.js
+msgid "AI agent"
+msgstr "Agente de IA"
+
+#: lib/format.js
+msgid "Another program"
+msgstr "Otro programa"
+
+#: lib/format.js
+msgid "Just now"
+msgstr "Ahora mismo"
+
+#: lib/format.js
+#, javascript-format
+msgid "%d minute ago"
+msgid_plural "%d minutes ago"
+msgstr[0] "Hace %d minuto"
+msgstr[1] "Hace %d minutos"
+
+#: lib/format.js
+#, javascript-format
+msgid "%d hour ago"
+msgid_plural "%d hours ago"
+msgstr[0] "Hace %d hora"
+msgstr[1] "Hace %d horas"
+
+#: lib/format.js
+#, javascript-format
+msgid "%d day ago"
+msgid_plural "%d days ago"
+msgstr[0] "Hace %d día"
+msgstr[1] "Hace %d días"
+
+#: lib/format.js
+#, javascript-format
+msgid "%s is down"
+msgstr "%s se ha caído"
+
+#: lib/format.js
+msgid "Its destinations now go out directly."
+msgstr "Sus destinos salen ahora directos."
+
+#: lib/format.js
+#, javascript-format
+msgid "%s is back"
+msgstr "%s ha vuelto"
+
+#: lib/format.js
+msgid "Its destinations go through it again."
+msgstr "Sus destinos vuelven a ir por ella."
+
+#: lib/format.js
+#, javascript-format
+msgid "%s rejected the password"
+msgstr "%s ha rechazado la contraseña"
+
+#: lib/format.js
+msgid "Connect it again from the menu to retry."
+msgstr "Conéctala de nuevo desde el menú para reintentarlo."
+
+#: lib/menu.js lib/prefs/common.js
+msgid "Start it"
+msgstr "Iniciar"
+
+#: lib/menu.js lib/prefs/destinations.js
+msgid "Undo"
+msgstr "Deshacer"
+
+#: lib/menu.js
+msgid "Splitway Settings"
+msgstr "Ajustes de Splitway"
+
+#: lib/menu.js
+msgid "Add a VPN in GNOME Settings to begin"
+msgstr "Añade una VPN en la Configuración de GNOME para empezar"
+
+#: lib/menu.js
+#, javascript-format
+msgid "Use %s only for chosen sites…"
+msgstr "Usar %s solo para los sitios elegidos…"
+
+#: lib/menu.js lib/prefs/vpns.js
+#, javascript-format
+msgid "Use %s only for chosen sites?"
+msgstr "¿Usar %s solo para los sitios elegidos?"
+
+#: lib/menu.js lib/prefs/vpns.js
+msgid ""
+"Splitway will stop this VPN from carrying all traffic and reconnect it. You "
+"can undo this in Settings."
+msgstr ""
+"Splitway hará que esta VPN deje de llevar todo el tráfico y la reconectará. "
+"Puedes deshacerlo en los ajustes."
+
+#: lib/menu.js lib/prefs/vpns.js
+msgid "Continue"
+msgstr "Continuar"
+
+#: lib/menu.js
+msgid "Choose a profile"
+msgstr "Elige un perfil"
+
+#: lib/menu.js
+#, javascript-format
+msgid "Change to %s?"
+msgstr "¿Cambiar a %s?"
+
+#: lib/menu.js
+msgid "Every connection of the current Tailscale profile will be cut."
+msgstr "Se cortarán todas las conexiones del perfil actual de Tailscale."
+
+#: lib/menu.js
+msgid "Change"
+msgstr "Cambiar"
+
+#: lib/menu.js lib/prefs/common.js
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: lib/prefs/activity.js
+msgid "Activity"
+msgstr "Actividad"
+
+#: lib/prefs/activity.js
+msgid "Latest changes"
+msgstr "Últimos cambios"
+
+#: lib/prefs/activity.js
+msgid ""
+"What changed in Splitway, and whether it was you, the command line or an AI "
+"agent."
+msgstr ""
+"Qué ha cambiado en Splitway y si has sido tú, la línea de comandos o un "
+"agente de IA."
+
+#: lib/prefs/activity.js
+msgid "No changes yet"
+msgstr "Aún no hay cambios"
+
+#: lib/prefs/common.js
+msgid "Every destination goes out directly."
+msgstr "Todos los destinos salen directos."
+
+#: lib/prefs/destinations.js
+msgid "Destinations"
+msgstr "Destinos"
+
+#: lib/prefs/destinations.js
+msgid "Add a destination"
+msgstr "Añadir un destino"
+
+#: lib/prefs/destinations.js
+msgid ""
+"A domain, a wildcard such as *.example.com, an address or a range. You can "
+"paste a link."
+msgstr ""
+"Un dominio, un comodín como *.example.com, una dirección o un rango. Puedes "
+"pegar un enlace."
+
+#: lib/prefs/destinations.js
+msgid "Domain or address"
+msgstr "Dominio o dirección"
+
+#: lib/prefs/destinations.js
+msgid "Through"
+msgstr "A través de"
+
+#: lib/prefs/destinations.js
+msgid "Destinations that use a VPN"
+msgstr "Destinos que usan una VPN"
+
+#: lib/prefs/destinations.js
+msgid ""
+"Everything else goes out directly. The first of two equal destinations wins."
+msgstr ""
+"Todo lo demás sale directo. Entre dos destinos iguales, gana el primero."
+
+#: lib/prefs/destinations.js
+msgid "Everything goes out directly."
+msgstr "Todo sale directo."
+
+#: lib/prefs/destinations.js lib/rules.js
+#, javascript-format
+msgid "Remove %s"
+msgstr "Eliminar %s"
+
+#: lib/prefs/destinations.js
+#, javascript-format
+msgid "%s removed"
+msgstr "%s eliminado"
+
+#: lib/prefs/diagnostics.js
+msgid "Diagnostics"
+msgstr "Diagnóstico"
+
+#: lib/prefs/diagnostics.js
+msgid "Copy"
+msgstr "Copiar"
+
+#: lib/prefs/diagnostics.js
+msgid "Copied. It holds no personal data"
+msgstr "Copiado. No contiene datos personales"
+
+#: lib/prefs/diagnostics.js
+msgid "Check again"
+msgstr "Comprobar de nuevo"
+
+#: lib/prefs/diagnostics.js
+msgid "Installation"
+msgstr "Instalación"
+
+#: lib/prefs/diagnostics.js
+msgid "A report in English, ready to paste when asking for help."
+msgstr "Un informe en inglés, listo para pegarlo al pedir ayuda."
+
+#: lib/prefs/diagnostics.js
+msgid "The splitway command could not be run"
+msgstr "No se ha podido ejecutar el comando splitway"
+
+#: lib/prefs/diagnostics.js
+msgid "Correct"
+msgstr "Correcto"
+
+#: lib/prefs/diagnostics.js
+msgid "Problem"
+msgstr "Problema"
+
+#: lib/prefs/general.js
+msgid "General"
+msgstr "General"
+
+#: lib/prefs/general.js
+msgid "Notifications"
+msgstr "Notificaciones"
+
+#: lib/prefs/general.js
+msgid "When a VPN drops and when it is back"
+msgstr "Cuando una VPN se cae y cuando vuelve"
+
+#: lib/prefs/general.js
+msgid "Start with the session"
+msgstr "Iniciar con la sesión"
+
+#: lib/prefs/general.js
+msgid "Without it, every destination goes out directly"
+msgstr "Sin esto, todos los destinos salen directos"
+
+#: lib/prefs/vpns.js
+msgid "Use it only for chosen destinations"
+msgstr "Usarla solo para los destinos elegidos"
+
+#: lib/prefs/vpns.js
+msgid "Otherwise Splitway leaves this VPN alone"
+msgstr "Si no, Splitway no toca esta VPN"
+
+#: lib/prefs/vpns.js
+msgid "Connect at login"
+msgstr "Conectar al iniciar sesión"
+
+#: lib/prefs/vpns.js
+msgid "Reconnect when it drops"
+msgstr "Reconectar si se cae"
+
+#: lib/prefs/vpns.js
+msgid "Also routed by this VPN"
+msgstr "También va por esta VPN"
+
+#: lib/prefs/vpns.js
+#, javascript-format
+msgid "Stop managing %s?"
+msgstr "¿Dejar de gestionar %s?"
+
+#: lib/prefs/vpns.js
+msgid ""
+"It gets its original settings back. If it carried all traffic before, it "
+"will again. It reconnects now."
+msgstr ""
+"Recupera sus ajustes originales. Si antes llevaba todo el tráfico, volverá a "
+"hacerlo. Se reconecta ahora."
+
+#: lib/prefs/vpns.js
+msgid "Stop managing"
+msgstr "Dejar de gestionar"
+
+#: lib/prefs/vpns.js
+msgid "VPNs"
+msgstr "VPN"
+
+#: lib/prefs/vpns.js
+msgid "Add or edit VPNs in GNOME Settings"
+msgstr "Añadir o editar VPN en la Configuración de GNOME"
+
+#: lib/rules.js
+msgid "Everything goes out directly"
+msgstr "Todo sale directo"

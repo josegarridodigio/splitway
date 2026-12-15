@@ -1,7 +1,7 @@
 // Words and icons for the state of things. Nothing here depends on GNOME Shell,
 // so that the preferences and the tests can use it.
 //
-// `t` holds the translation functions: {gettext, ngettext}.
+// `t` holds the translation functions: {gettext, ngettext, pgettext}.
 
 /** Which icon sums everything up: connected, degraded or disconnected. */
 export function iconFor(status) {
@@ -101,16 +101,16 @@ export function vpnState(vpn, t) {
 
 /** The state of Tailscale, and whether its switch is on. */
 export function tailscaleState(tailscale, t) {
-    const {gettext: _} = t;
+    const {gettext: _, pgettext} = t;
     if (tailscale.state === 'running' && tailscale.exit_node) {
         const text = _('All traffic goes through %s').replace('%s', () => tailscale.exit_node);
         return {label: text, on: true};
     }
     const label = {
-        'stopped': _('Disconnected'),
+        'stopped': pgettext('Tailscale', 'Disconnected'),
         'needs-login': _('Log in from Tailscale'),
         'starting': _('Connecting…'),
-        'running': _('Connected'),
+        'running': pgettext('Tailscale', 'Connected'),
     }[tailscale.state] ?? tailscale.state;
     return {label, on: tailscale.state !== 'stopped'};
 }
@@ -132,9 +132,53 @@ export function errorText(error, t) {
         Storage: _('The configuration could not be saved'),
         Network: _('The network refused the change'),
         Tailscale: _('Tailscale refused the change'),
+        Service: _('The system could not start or change the service'),
         Internal: _('Something unexpected happened'),
     };
     return texts[error.code] ?? texts.Internal;
+}
+
+/** One line of the history: what, with which icon, and who. */
+export function activityText(change, t) {
+    const {gettext: _} = t;
+    const fill = text => text.replace('%s', () => change.detail);
+    const [title, icon] = {
+        'rule-add': [fill(_('Added %s')), 'list-add-symbolic'],
+        'rule-remove': [fill(_('Removed %s')), 'user-trash-symbolic'],
+        'rule-undo': [fill(_('Brought back %s')), 'edit-undo-symbolic'],
+        'rule-enable': [fill(_('Turned on %s')), 'object-select-symbolic'],
+        'rule-disable': [fill(_('Turned off %s')), 'media-playback-pause-symbolic'],
+        'vpn-on': [fill(_('Connected %s')), 'network-vpn-symbolic'],
+        'vpn-off': [fill(_('Disconnected %s')), 'network-vpn-disconnected-symbolic'],
+        'vpn-set': [fill(_('Changed the settings of %s')), 'preferences-system-symbolic'],
+        'notifications-on': [_('Turned on notifications'), 'preferences-system-symbolic'],
+        'notifications-off': [_('Turned off notifications'), 'preferences-system-symbolic'],
+        'config-apply': [_('Replaced the whole configuration'), 'document-save-symbolic'],
+        'tailscale-on': [_('Turned on Tailscale'), 'network-vpn-symbolic'],
+        'tailscale-off': [_('Turned off Tailscale'), 'network-vpn-disconnected-symbolic'],
+        'tailscale-switch': [fill(_('Changed the Tailscale profile to %s')), 'system-users-symbolic'],
+    }[change.action] ?? [`${change.action} ${change.detail}`, 'dialog-question-symbolic'];
+    const origin = {
+        menu: _('You, from the desktop'),
+        cli: _('Command line'),
+        mcp: _('AI agent'),
+    }[change.origin] ?? _('Another program');
+    return {title, icon, origin};
+}
+
+/** How long ago something happened. */
+export function agoText(seconds, t) {
+    const {gettext: _, ngettext} = t;
+    const minutes = Math.floor(seconds / 60);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+    if (minutes < 1)
+        return _('Just now');
+    if (hours < 1)
+        return ngettext('%d minute ago', '%d minutes ago', minutes).replace('%d', minutes);
+    if (days < 1)
+        return ngettext('%d hour ago', '%d hours ago', hours).replace('%d', hours);
+    return ngettext('%d day ago', '%d days ago', days).replace('%d', days);
 }
 
 /** The notification for an event of the daemon, or null if it is unknown. */

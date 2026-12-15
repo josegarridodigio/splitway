@@ -867,7 +867,7 @@ async fn history_keeps_the_last_50_with_their_origin() {
         (history[0].origin, history[0].action.as_str()),
         (Origin::Mcp, "rule-add")
     );
-    assert_eq!(history[0].detail, "203.0.113.60/32 through OFFICE");
+    assert_eq!(history[0].detail, "203.0.113.60/32 → OFFICE");
     let Rig {
         fake, daemon, dir, ..
     } = rig;

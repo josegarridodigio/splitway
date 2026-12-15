@@ -7,9 +7,11 @@ if command -v sluice >/dev/null 2>&1; then
     sluice run --hook pre-commit clippy
     sluice run --hook pre-commit eslint
     sluice run --hook pre-commit extension
+    sluice run --hook pre-commit translations
 else
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     npm --prefix extension run --silent lint
     gjs -m extension/tests/format.test.js
+    scripts/translations.sh check
 fi

@@ -11,6 +11,8 @@ export default [
                 // What GJS provides.
                 console: 'readonly',
                 print: 'readonly',
+                printerr: 'readonly',
+                ARGV: 'readonly',
                 // What GNOME Shell provides.
                 global: 'readonly',
             },

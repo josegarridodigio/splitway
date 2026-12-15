@@ -10,18 +10,21 @@ shots=${1:-}
 uuid=splitway@josegarridodigio.github.io
 driver=splitway-driver@josegarridodigio.github.io
 
-cargo build --quiet --manifest-path "$root/Cargo.toml" -p splitway --example demo
-demo=$(cargo metadata --manifest-path "$root/Cargo.toml" --format-version 1 --no-deps |
-    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/debug/examples/demo
+cargo build --quiet --manifest-path "$root/Cargo.toml" -p splitway --example demo --bin splitway
+debug=$(cargo metadata --manifest-path "$root/Cargo.toml" --format-version 1 --no-deps |
+    python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/debug
+demo=$debug/examples/demo
 
 failed=0
-for scenario in full fresh; do
+for scenario in full fresh prefs; do
     # Short, because the path of a socket has a small limit.
     work=$(mktemp -d /tmp/splitway-XXXXXX)
     mkdir -p "$work/home/.local/share/gnome-shell/extensions" "$work/run" "$work/out"
     chmod 700 "$work/run"
     extensions=$work/home/.local/share/gnome-shell/extensions
-    cp -r "$root/extension" "$extensions/$uuid"
+    "$root/scripts/build-extension.sh" "$extensions/$uuid"
+    mkdir "$extensions/$uuid/tests"
+    cp "$root/extension/tests/prefs.js" "$extensions/$uuid/tests/"
     cp -r "$root/extension/tests/driver" "$extensions/$driver"
 
     # The inner script runs on the private session bus. The system bus is
@@ -32,6 +35,7 @@ for scenario in full fresh; do
         XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache" \
         XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=keyfile GIO_USE_VFS=local \
         SPLITWAY_TEST_OUT="$work/out" SPLITWAY_TEST_SCENARIO="$scenario" \
+        SPLITWAY_TEST_PREFS="$extensions/$uuid/tests/prefs.js" SPLITWAY_TEST_PROGRAM="$debug/splitway" \
         DEMO="$demo" UUID="$uuid" DRIVER="$driver" \
         timeout 120 dbus-run-session -- bash -c '
             set -eu

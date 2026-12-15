@@ -142,17 +142,38 @@ export const SplitwayClient = GObject.registerClass({
         return this._change('SwitchTailscale', 's', [id], true);
     }
 
-    /** Asks systemd to start the daemon. */
-    async startDaemon() {
+    async _systemd(method, parameters) {
         const manager = 'org.freedesktop.systemd1';
         try {
-            await this._bus.call(
-                manager, '/org/freedesktop/systemd1', `${manager}.Manager`, 'StartUnit',
-                new GLib.Variant('(ss)', [UNIT, 'replace']), null,
-                Gio.DBusCallFlags.NONE, -1, this._cancellable);
+            return await this._bus.call(
+                manager, '/org/freedesktop/systemd1', `${manager}.Manager`, method, parameters,
+                null, Gio.DBusCallFlags.NONE, -1, this._cancellable);
         } catch (error) {
             Gio.DBusError.strip_remote_error(error);
-            throw new SplitwayError('NotRunning', error.message);
+            throw new SplitwayError('Service', error.message);
         }
+    }
+
+    /** Asks systemd to start the daemon. */
+    async startDaemon() {
+        await this._systemd('StartUnit', new GLib.Variant('(ss)', [UNIT, 'replace']));
+    }
+
+    /** Whether the daemon starts with the session, or null if it is not installed. */
+    async startsWithSession() {
+        try {
+            const reply = await this._systemd('GetUnitFileState', new GLib.Variant('(s)', [UNIT]));
+            return reply.deepUnpack()[0] === 'enabled';
+        } catch {
+            return null;
+        }
+    }
+
+    async setStartsWithSession(on) {
+        const change = on
+            ? ['EnableUnitFiles', new GLib.Variant('(asbb)', [[UNIT], false, false])]
+            : ['DisableUnitFiles', new GLib.Variant('(asb)', [[UNIT], false])];
+        await this._systemd(...change);
+        await this._systemd('Reload', null);
     }
 });

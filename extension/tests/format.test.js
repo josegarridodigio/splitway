@@ -4,7 +4,7 @@ import System from 'system';
 
 import * as Format from '../lib/format.js';
 
-const t = {gettext: text => text, ngettext: (one, many, n) => n === 1 ? one : many};
+const t = {gettext: text => text, ngettext: (one, many, n) => n === 1 ? one : many, pgettext: (_context, text) => text};
 let failures = 0;
 
 function test(name, body) {
@@ -107,9 +107,27 @@ test('switches follow the state', () => {
 test('every error has its own text', () => {
     const codes = ['Invalid', 'Forbidden', 'Duplicate', 'UnknownVpn', 'UnknownRule', 'UnknownProfile',
         'NothingToUndo', 'NotAllowed', 'NeedsConfirmation', 'NotRunning', 'Storage', 'Network',
-        'Tailscale', 'Internal'];
+        'Tailscale', 'Service', 'Internal'];
     equal(new Set(codes.map(code => Format.errorText({code}, t))).size, codes.length);
     equal(Format.errorText({code: 'New'}, t), Format.errorText({code: 'Internal'}, t));
+});
+
+test('every change of the history is explained', () => {
+    const actions = ['rule-add', 'rule-remove', 'rule-undo', 'rule-enable', 'rule-disable', 'vpn-on', 'vpn-off',
+        'vpn-set', 'notifications-on', 'notifications-off', 'config-apply', 'tailscale-on', 'tailscale-off',
+        'tailscale-switch'];
+    const titles = actions.map(action => Format.activityText({action, detail: '$& X', origin: 'mcp'}, t).title);
+    equal(new Set(titles).size, actions.length);
+    equal(titles.filter(title => title.includes('%s')), []);
+    equal(titles[0], 'Added $& X');
+    equal(Format.activityText({action: 'new-one', detail: 'X', origin: 'x'}, t),
+        {title: 'new-one X', icon: 'dialog-question-symbolic', origin: 'Another program'});
+});
+
+test('times are rounded down', () => {
+    equal([0, 59, 60, 3599, 3600, 86399, 86400, 200000].map(seconds => Format.agoText(seconds, t)),
+        ['Just now', 'Just now', '1 minute ago', '59 minutes ago', '1 hour ago', '23 hours ago', '1 day ago',
+            '2 days ago']);
 });
 
 test('unknown notices are ignored', () => {

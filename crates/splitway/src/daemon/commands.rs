@@ -246,12 +246,16 @@ impl Engine {
                 Ok(self.plan_config(config, "vpn-set", detail))
             }
             Command::SetNotifications(notifications) => {
-                let detail = if notifications { "on" } else { "off" };
+                let action = if notifications {
+                    "notifications-on"
+                } else {
+                    "notifications-off"
+                };
                 let config = Config {
                     notifications,
                     ..self.config.clone()
                 };
-                Ok(self.plan_config(config, "notifications", detail))
+                Ok(self.plan_config(config, action, ""))
             }
             Command::ApplyConfig {
                 rules,
@@ -271,8 +275,8 @@ impl Engine {
         let vpn = self
             .vpns
             .get(&rule.vpn)
-            .map_or("a missing VPN", |vpn| &vpn.name);
-        format!("{} through {vpn}", rule.target)
+            .map_or(&rule.vpn.0, |vpn| &vpn.name);
+        format!("{} → {vpn}", rule.target)
     }
 
     fn plan_add(&self, target: &str, vpn: &VpnId) -> Result<Plan, CommandError> {
@@ -327,13 +331,12 @@ impl Engine {
         }
         let replaced = self.config.rules.replaced(parsed, &self.local());
         let (rules, warnings) = replaced.map_err(|(target, e)| refuse(&target.to_string(), &e))?;
-        let detail = format!("{} rules", rules.iter().count());
         let config = Config {
             rules,
             vpns: vpns.into_iter().collect(),
             notifications,
         };
-        let mut plan = self.plan_config(config, "config-apply", detail);
+        let mut plan = self.plan_config(config, "config-apply", "");
         plan.outcome.warnings = warnings;
         Ok(plan)
     }

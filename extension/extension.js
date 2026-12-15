@@ -17,6 +17,7 @@ export default class SplitwayExtension extends Extension {
         const t = {
             gettext: text => this.gettext(text),
             ngettext: (one, many, n) => this.ngettext(one, many, n),
+            pgettext: (context, text) => this.pgettext(context, text),
         };
         const icon = name => Gio.icon_new_for_string(`${this.path}/icons/splitway-${name}-symbolic.svg`);
         const icons = {

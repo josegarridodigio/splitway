@@ -11,6 +11,7 @@ import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
+Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 
 const UUID = 'splitway@josegarridodigio.github.io';
 
@@ -38,7 +39,8 @@ export default class Driver extends Extension {
     enable() {
         this._out = GLib.getenv('SPLITWAY_TEST_OUT');
         this._scenario = GLib.getenv('SPLITWAY_TEST_SCENARIO');
-        const run = this._scenario === 'fresh' ? this._fresh() : this._full();
+        const scenarios = {full: () => this._full(), fresh: () => this._fresh(), prefs: () => this._prefs()};
+        const run = scenarios[this._scenario]();
         run.then(() => this._finish('passed'), error => this._finish(`FAILED: ${error.message}\n${error.stack}`));
     }
 
@@ -90,7 +92,7 @@ export default class Driver extends Extension {
         check('a row for each rule', rows().length === 5);
         check('a switch for the VPN', indicator._vpns.size === 1);
         check('names for screen readers', rows().every(row => row.accessible_name.includes(row.label.text)));
-        check('addresses are counted', rows()[1]._addresses.text === '3 addresses');
+        check('addresses are counted', rows()[1]._addresses.text.startsWith('3 '));
         await this._shot('menu');
 
         // By keyboard: write a destination and press Enter.
@@ -128,7 +130,7 @@ export default class Driver extends Extension {
         vpn.activate();
         await until('the VPN to go off', () => client.status.vpns.find(v => v.managed).health === 'off');
         check('the menu stays open', indicator.menu.isOpen);
-        check('rules say they go directly', rows()[0]._state.text === 'Direct');
+        check('rules say they go directly', rows()[0]._state.text === indicator._t.gettext('Direct'));
         await this._shot('vpn-off');
         vpn.activate();
         await until('the VPN to come back', () => client.status.vpns.find(v => v.managed).health === 'healthy');
@@ -152,11 +154,12 @@ export default class Driver extends Extension {
 
         // A drop is announced, and so is the recovery.
         const notifier = Main.extensionManager.lookup(UUID).stateObj._notifier;
+        const notice = text => indicator._t.gettext(text).replace('%s', 'OFFICE');
         GLib.file_set_contents(`${this._out}/drop`, '');
-        await until('the notice', () => [...notifier._shown.values()][0]?.title.includes('is down'));
+        await until('the notice', () => [...notifier._shown.values()][0]?.title === notice('%s is down'));
         check('the icon changes', client.status.vpns.some(v => v.managed && v.health !== 'healthy'));
         await this._shot('notice');
-        await until('the second notice', () => [...notifier._shown.values()][0]?.title.includes('is back'));
+        await until('the second notice', () => [...notifier._shown.values()][0]?.title === notice('%s is back'));
         check('one notice at a time', notifier._source.notifications.length === 1);
 
         // Without a daemon.
@@ -177,6 +180,32 @@ export default class Driver extends Extension {
         check('it is active', Main.extensionManager.lookup(UUID).state === ExtensionState.ACTIVE);
         // Ending while something waits to be drawn upsets the shell itself.
         await sleep(500);
+    }
+
+    async _prefs() {
+        Main.overview.hide();
+        await until('the button', () => this._indicator);
+        // The real window, as GNOME opens it.
+        this._indicator.menu._getMenuItems().at(-1).activate(Clutter.get_current_event());
+        const titles = () => global.get_window_actors().map(actor => actor.meta_window.title);
+        await until('the window of the preferences', () => titles().includes('Splitway'));
+        await sleep(1500);
+        await this._shot('prefs-window');
+
+        // And its pages one by one, in every look.
+        for (const [look, contrast] of [['dark', '0'], ['contrast', '1'], ['light', '0']]) {
+            const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.STDERR_MERGE | Gio.SubprocessFlags.STDOUT_PIPE});
+            launcher.setenv('SPLITWAY_TEST_LOOK', look, true);
+            launcher.setenv('ADW_DEBUG_HIGH_CONTRAST', contrast, true);
+            launcher.setenv('WAYLAND_DISPLAY', GLib.getenv('WAYLAND_DISPLAY') ?? 'wayland-0', true);
+            const script = `${GLib.getenv('SPLITWAY_TEST_PREFS')}`;
+            const process = launcher.spawnv(['gjs', '-m', script, this._out, GLib.getenv('SPLITWAY_TEST_PROGRAM')]);
+            const [output] = await process.communicate_utf8_async(null, null);
+            console.log(output);
+            const wrong = output.split('\n').filter(line => /FAILED|CRITICAL|WARNING \*\*|JS ERROR/.test(line));
+            if (!process.get_successful() || wrong.length > 0)
+                throw new Error(`the preferences failed in ${look}: ${wrong.join('\n') || output}`);
+        }
     }
 
     async _fresh() {

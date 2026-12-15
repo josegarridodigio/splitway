@@ -1,0 +1,582 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR Jose Antonio Garrido
+# This file is distributed under the same license as the splitway package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: splitway\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#: lib/adder.js
+msgid "Add a domain or address"
+msgstr ""
+
+#: lib/adder.js
+msgid "Add"
+msgstr ""
+
+#: lib/adder.js
+#, javascript-format
+msgid "Add through %s"
+msgstr ""
+
+#: lib/adder.js
+msgid "Added. It overlaps your local network, which keeps its own addresses"
+msgstr ""
+
+#: lib/format.js lib/menu.js lib/prefs/common.js
+msgid "Splitway is not running"
+msgstr ""
+
+#: lib/format.js
+msgid "Splitway: connected"
+msgstr ""
+
+#: lib/format.js
+msgid "Splitway: something needs attention"
+msgstr ""
+
+#: lib/format.js
+msgid "Splitway: disconnected"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%d address"
+msgid_plural "%d addresses"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%s already sends the same addresses through %s"
+msgstr ""
+
+#: lib/format.js
+msgid "Its VPN has reached the limit of addresses"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "It leads to %s, which has to stay on the local network"
+msgstr ""
+
+#: lib/format.js
+msgid "Its VPN no longer exists"
+msgstr ""
+
+#: lib/format.js
+msgid "Tailscale already takes care of it"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Tailscale sends all traffic through %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%s leaves through %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%s has no route"
+msgstr ""
+
+#: lib/format.js
+msgid "missing VPN"
+msgstr ""
+
+#: lib/format.js
+msgid "Off"
+msgstr ""
+
+#: lib/format.js
+msgid "Direct"
+msgstr ""
+
+#: lib/format.js
+msgid "Waiting"
+msgstr ""
+
+#: lib/format.js
+msgid "No address is known yet"
+msgstr ""
+
+#: lib/format.js
+msgid "Conflict"
+msgstr ""
+
+#: lib/format.js
+msgid "Error"
+msgstr ""
+
+#: lib/format.js
+msgid "Disconnected"
+msgstr ""
+
+#: lib/format.js
+msgid "Connecting…"
+msgstr ""
+
+#: lib/format.js
+msgid "Waiting for your password"
+msgstr ""
+
+#: lib/format.js
+msgid "Connected"
+msgstr ""
+
+#: lib/format.js
+msgid "Connected, but not answering"
+msgstr ""
+
+#: lib/format.js
+msgid "The password was rejected"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "All traffic goes through %s"
+msgstr ""
+
+#: lib/format.js
+msgctxt "Tailscale"
+msgid "Disconnected"
+msgstr ""
+
+#: lib/format.js
+msgid "Log in from Tailscale"
+msgstr ""
+
+#: lib/format.js
+msgctxt "Tailscale"
+msgid "Connected"
+msgstr ""
+
+#: lib/format.js
+msgid "Write an address, a range, a domain or a wildcard such as *.example.com"
+msgstr ""
+
+#: lib/format.js
+msgid "That destination has to stay on the local network"
+msgstr ""
+
+#: lib/format.js
+msgid "That destination is already in the list, for another VPN"
+msgstr ""
+
+#: lib/format.js
+msgid "That VPN no longer exists"
+msgstr ""
+
+#: lib/format.js
+msgid "That destination is no longer in the list"
+msgstr ""
+
+#: lib/format.js
+msgid "That Tailscale profile no longer exists"
+msgstr ""
+
+#: lib/format.js
+msgid "There is nothing to bring back"
+msgstr ""
+
+#: lib/format.js
+msgid "Your user may not control Tailscale"
+msgstr ""
+
+#: lib/format.js
+msgid "This has to be confirmed"
+msgstr ""
+
+#: lib/format.js
+msgid "The configuration could not be saved"
+msgstr ""
+
+#: lib/format.js
+msgid "The network refused the change"
+msgstr ""
+
+#: lib/format.js
+msgid "Tailscale refused the change"
+msgstr ""
+
+#: lib/format.js
+msgid "The system could not start or change the service"
+msgstr ""
+
+#: lib/format.js
+msgid "Something unexpected happened"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Added %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Removed %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Brought back %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Turned on %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Turned off %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Connected %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Disconnected %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Changed the settings of %s"
+msgstr ""
+
+#: lib/format.js
+msgid "Turned on notifications"
+msgstr ""
+
+#: lib/format.js
+msgid "Turned off notifications"
+msgstr ""
+
+#: lib/format.js
+msgid "Replaced the whole configuration"
+msgstr ""
+
+#: lib/format.js
+msgid "Turned on Tailscale"
+msgstr ""
+
+#: lib/format.js
+msgid "Turned off Tailscale"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Changed the Tailscale profile to %s"
+msgstr ""
+
+#: lib/format.js
+msgid "You, from the desktop"
+msgstr ""
+
+#: lib/format.js
+msgid "Command line"
+msgstr ""
+
+#: lib/format.js
+msgid "AI agent"
+msgstr ""
+
+#: lib/format.js
+msgid "Another program"
+msgstr ""
+
+#: lib/format.js
+msgid "Just now"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%d minute ago"
+msgid_plural "%d minutes ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%d hour ago"
+msgid_plural "%d hours ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%d day ago"
+msgid_plural "%d days ago"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%s is down"
+msgstr ""
+
+#: lib/format.js
+msgid "Its destinations now go out directly."
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%s is back"
+msgstr ""
+
+#: lib/format.js
+msgid "Its destinations go through it again."
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "%s rejected the password"
+msgstr ""
+
+#: lib/format.js
+msgid "Connect it again from the menu to retry."
+msgstr ""
+
+#: lib/menu.js lib/prefs/common.js
+msgid "Start it"
+msgstr ""
+
+#: lib/menu.js lib/prefs/destinations.js
+msgid "Undo"
+msgstr ""
+
+#: lib/menu.js
+msgid "Splitway Settings"
+msgstr ""
+
+#: lib/menu.js
+msgid "Add a VPN in GNOME Settings to begin"
+msgstr ""
+
+#: lib/menu.js
+#, javascript-format
+msgid "Use %s only for chosen sites…"
+msgstr ""
+
+#: lib/menu.js lib/prefs/vpns.js
+#, javascript-format
+msgid "Use %s only for chosen sites?"
+msgstr ""
+
+#: lib/menu.js lib/prefs/vpns.js
+msgid ""
+"Splitway will stop this VPN from carrying all traffic and reconnect it. You "
+"can undo this in Settings."
+msgstr ""
+
+#: lib/menu.js lib/prefs/vpns.js
+msgid "Continue"
+msgstr ""
+
+#: lib/menu.js
+msgid "Choose a profile"
+msgstr ""
+
+#: lib/menu.js
+#, javascript-format
+msgid "Change to %s?"
+msgstr ""
+
+#: lib/menu.js
+msgid "Every connection of the current Tailscale profile will be cut."
+msgstr ""
+
+#: lib/menu.js
+msgid "Change"
+msgstr ""
+
+#: lib/menu.js lib/prefs/common.js
+msgid "Cancel"
+msgstr ""
+
+#: lib/prefs/activity.js
+msgid "Activity"
+msgstr ""
+
+#: lib/prefs/activity.js
+msgid "Latest changes"
+msgstr ""
+
+#: lib/prefs/activity.js
+msgid ""
+"What changed in Splitway, and whether it was you, the command line or an AI "
+"agent."
+msgstr ""
+
+#: lib/prefs/activity.js
+msgid "No changes yet"
+msgstr ""
+
+#: lib/prefs/common.js
+msgid "Every destination goes out directly."
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid "Destinations"
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid "Add a destination"
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid ""
+"A domain, a wildcard such as *.example.com, an address or a range. You can "
+"paste a link."
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid "Domain or address"
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid "Through"
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid "Destinations that use a VPN"
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid ""
+"Everything else goes out directly. The first of two equal destinations wins."
+msgstr ""
+
+#: lib/prefs/destinations.js
+msgid "Everything goes out directly."
+msgstr ""
+
+#: lib/prefs/destinations.js lib/rules.js
+#, javascript-format
+msgid "Remove %s"
+msgstr ""
+
+#: lib/prefs/destinations.js
+#, javascript-format
+msgid "%s removed"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "Diagnostics"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "Copy"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "Copied. It holds no personal data"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "Check again"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "Installation"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "A report in English, ready to paste when asking for help."
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "The splitway command could not be run"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "Correct"
+msgstr ""
+
+#: lib/prefs/diagnostics.js
+msgid "Problem"
+msgstr ""
+
+#: lib/prefs/general.js
+msgid "General"
+msgstr ""
+
+#: lib/prefs/general.js
+msgid "Notifications"
+msgstr ""
+
+#: lib/prefs/general.js
+msgid "When a VPN drops and when it is back"
+msgstr ""
+
+#: lib/prefs/general.js
+msgid "Start with the session"
+msgstr ""
+
+#: lib/prefs/general.js
+msgid "Without it, every destination goes out directly"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Use it only for chosen destinations"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Otherwise Splitway leaves this VPN alone"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Connect at login"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Reconnect when it drops"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Also routed by this VPN"
+msgstr ""
+
+#: lib/prefs/vpns.js
+#, javascript-format
+msgid "Stop managing %s?"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid ""
+"It gets its original settings back. If it carried all traffic before, it "
+"will again. It reconnects now."
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Stop managing"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "VPNs"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Add or edit VPNs in GNOME Settings"
+msgstr ""
+
+#: lib/rules.js
+msgid "Everything goes out directly"
+msgstr ""
