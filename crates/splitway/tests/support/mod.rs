@@ -48,6 +48,8 @@ pub enum OnConnect {
     Works,
     Fails,
     RejectsPassword,
+    /// NetworkManager does not even try.
+    IsRefused,
 }
 
 #[allow(clippy::struct_excessive_bools)] // Independent knobs for the tests.
@@ -71,6 +73,7 @@ pub struct World {
     /// What each Tailscale profile announces.
     pub announced: BTreeMap<String, Vec<IpNet>>,
     pub tailscale_hangs: bool,
+    pub session: String,
     /// Profiles that were off when they were last used.
     pub remembered_off: Vec<String>,
     events: Option<mpsc::UnboundedSender<NmEvent>>,
@@ -186,6 +189,7 @@ impl Fake {
             tailscale: None,
             announced: BTreeMap::new(),
             tailscale_hangs: false,
+            session: "first".into(),
             remembered_off: vec![],
             events: None,
             start: Instant::now(),
@@ -264,6 +268,7 @@ impl Network for Fake {
         match world.vpns[&vpn.0].on_connect {
             OnConnect::Works => world.up(&vpn.0),
             OnConnect::Fails => world.emit(NmEvent::VpnFailed(vpn.clone(), FailReason::Other(6))),
+            OnConnect::IsRefused => return Err(NmError::Denied("refused".into())),
             OnConnect::RejectsPassword => {
                 world.emit(NmEvent::VpnFailed(vpn.clone(), FailReason::Credentials));
             }
@@ -284,6 +289,10 @@ impl Network for Fake {
             world.down(&vpn.0, true);
         }
         Ok(())
+    }
+
+    async fn settings(&self, vpn: &VpnId) -> Result<SavedProfile, NmError> {
+        Ok(self.world().vpns[&vpn.0].profile)
     }
 
     async fn manage(&self, vpn: &VpnId) -> Result<SavedProfile, NmError> {
@@ -511,6 +520,7 @@ impl Rig {
             network: Arc::new(fake.clone()),
             kernel: Arc::new(fake.clone()),
             tailscale: Arc::new(fake.clone()),
+            session: Some(fake.world().session.clone()),
         };
         let daemon = Daemon::spawn(config, system, |_| resolver, paths);
         let notices = daemon.notices();

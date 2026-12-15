@@ -95,6 +95,10 @@ only shows what the daemon says. More in
   directly.
 - Routes are by address: sites that share one with a listed domain also use the
   VPN.
+- Names under a listed domain that have no rule of their own, and all names while
+  a VPN carries everything, are asked to the DNS servers of your connection or of
+  the VPN. If you set up encrypted DNS in systemd-resolved, it is not used for
+  them.
 - Programs with their own encrypted DNS do not show their names to Splitway.
   Wildcards miss them, and exact domains work if both get the same address.
 - A connection that is already open may have to reconnect when its route changes.

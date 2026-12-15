@@ -51,6 +51,7 @@ even when the task seems to need it.
 |---|---|---|
 | `via-vpn` | The kernel confirms it | Nothing |
 | `direct` | Its VPN is down or not managed | Offer to connect it |
+| `other-vpn` | Its VPN is down and another one carries it | Offer to connect its own |
 | `pending` | No address known yet | `check` the name once |
 | `conflict` | An earlier rule wins | Show both and ask |
 | `shadowed` | Tailscale takes it first | Explain; another profile may not |

@@ -118,7 +118,7 @@ async fn exit_codes_match_the_documentation() {
 
     rig.fake.world().locked.push("lab".into());
     let (value, code) = bus
-        .json("change", &["vpn", "set", "lab", "--managed", "on"])
+        .json("change", &["--yes", "vpn", "set", "lab", "--managed", "on"])
         .await;
     assert_eq!((&value["error"]["code"], code), (&json!("network"), 1));
     let (_, code) = bus

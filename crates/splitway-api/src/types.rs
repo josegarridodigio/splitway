@@ -56,6 +56,10 @@ pub enum Cause {
         address: IpAddr,
     },
     VpnMissing,
+    /// Its VPN is down, and this one carries it meanwhile.
+    OtherVpn {
+        vpn: String,
+    },
     /// Tailscale routes or resolves the destination by itself.
     Tailscale,
     /// Only Tailscale reaches its address, and it is off. It needs no rule.
@@ -87,6 +91,12 @@ impl fmt::Display for Cause {
                     "it resolves to {address}, which must stay on the local network"
                 )
             }
+            Self::OtherVpn { vpn } => {
+                write!(
+                    f,
+                    "its VPN is not connected, and {vpn} carries it meanwhile"
+                )
+            }
             Self::VpnMissing => f.write_str("its VPN no longer exists"),
             Self::Tailscale => f.write_str("Tailscale already routes or resolves it"),
             Self::TailscaleAddress => {
@@ -109,6 +119,8 @@ pub enum RuleState {
     ViaVpn,
     /// The VPN is down or not managed, so the destination goes out directly.
     Direct,
+    /// The VPN is down, but another one carries the destination.
+    OtherVpn,
     /// No address is known yet, or its route is not in place yet.
     Pending,
     /// An earlier rule sends the same addresses to another VPN.

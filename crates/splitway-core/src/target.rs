@@ -70,8 +70,9 @@ impl FromStr for Target {
     fn from_str(input: &str) -> Result<Self, RuleError> {
         let input = input.trim();
         let (is_url, rest) = match input.split_once("://") {
-            Some((_, rest)) => (true, rest),
-            None => (false, input),
+            // Further on it belongs to the path or the query.
+            Some((scheme, rest)) if !scheme.contains(['/', '?', '#']) => (true, rest),
+            _ => (false, input),
         };
         if !is_url {
             if let Ok(net) = rest.parse::<IpNet>() {
@@ -149,6 +150,14 @@ mod tests {
             ("https://user@build.example.com?q=1", "build.example.com"),
             ("build.example.com.", "build.example.com"),
             ("build.example.com/path", "build.example.com"),
+            (
+                "build.example.com/login?next=https://other.example/x",
+                "build.example.com",
+            ),
+            (
+                "build.example.com?u=http://other.example",
+                "build.example.com",
+            ),
             ("*.Example.com", "*.example.com"),
             ("203.0.113.7", "203.0.113.7/32"),
             ("203.0.113.7:8080", "203.0.113.7/32"),

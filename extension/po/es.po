@@ -54,6 +54,19 @@ msgstr "Splitway: desconectado"
 
 #: lib/format.js
 #, javascript-format
+msgid "All traffic goes through %s"
+msgstr "Todo el tráfico va por %s"
+
+#: lib/format.js
+msgid "Everything else goes out directly"
+msgstr "Todo lo demás sale directo"
+
+#: lib/format.js
+msgid "Everything goes out directly"
+msgstr "Todo sale directo"
+
+#: lib/format.js
+#, javascript-format
 msgid "%d address"
 msgid_plural "%d addresses"
 msgstr[0] "%d dirección"
@@ -72,6 +85,11 @@ msgstr "Su VPN ha llegado al límite de direcciones"
 #, javascript-format
 msgid "It leads to %s, which has to stay on the local network"
 msgstr "Lleva a %s, que debe quedarse en la red local"
+
+#: lib/format.js
+#, javascript-format
+msgid "Its VPN is off: it goes through %s"
+msgstr "Su VPN está apagada: va por %s"
 
 #: lib/format.js
 msgid "Its VPN no longer exists"
@@ -111,6 +129,10 @@ msgstr "Desactivado"
 #: lib/format.js
 msgid "Direct"
 msgstr "Directo"
+
+#: lib/format.js
+msgid "Another VPN"
+msgstr "Otra VPN"
 
 #: lib/format.js
 msgid "Waiting"
@@ -163,11 +185,6 @@ msgstr "Solo los destinos elegidos"
 #: lib/format.js
 msgid "All traffic"
 msgstr "Todo el tráfico"
-
-#: lib/format.js
-#, javascript-format
-msgid "All traffic goes through %s"
-msgstr "Todo el tráfico va por %s"
 
 #: lib/format.js
 msgctxt "Tailscale"
@@ -501,8 +518,8 @@ msgid ""
 msgstr "Solo se borra la lista. Tus destinos y ajustes se quedan como están."
 
 #: lib/prefs/common.js
-msgid "Every destination goes out directly."
-msgstr "Todos los destinos salen directos."
+msgid "Until it starts, your destinations may not use their VPN."
+msgstr "Hasta que se inicie, tus destinos pueden no ir por su VPN."
 
 #: lib/prefs/destinations.js
 msgid "Destinations"
@@ -531,16 +548,6 @@ msgstr "A través de"
 #: lib/prefs/destinations.js
 msgid "Destinations that use a VPN"
 msgstr "Destinos que usan una VPN"
-
-#: lib/prefs/destinations.js
-msgid ""
-"Everything else goes out directly. The first of two equal destinations wins."
-msgstr ""
-"Todo lo demás sale directo. Entre dos destinos iguales, gana el primero."
-
-#: lib/prefs/destinations.js
-msgid "Everything goes out directly."
-msgstr "Todo sale directo."
 
 #: lib/prefs/destinations.js lib/rules.js
 #, javascript-format
@@ -660,7 +667,3 @@ msgstr "VPN"
 #: lib/prefs/vpns.js
 msgid "Add or edit VPNs in GNOME Settings"
 msgstr "Añadir o editar VPN en la Configuración de GNOME"
-
-#: lib/rules.js
-msgid "Everything goes out directly"
-msgstr "Todo sale directo"

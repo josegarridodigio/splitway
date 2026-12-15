@@ -56,6 +56,19 @@ msgstr ""
 
 #: lib/format.js
 #, javascript-format
+msgid "All traffic goes through %s"
+msgstr ""
+
+#: lib/format.js
+msgid "Everything else goes out directly"
+msgstr ""
+
+#: lib/format.js
+msgid "Everything goes out directly"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
 msgid "%d address"
 msgid_plural "%d addresses"
 msgstr[0] ""
@@ -73,6 +86,11 @@ msgstr ""
 #: lib/format.js
 #, javascript-format
 msgid "It leads to %s, which has to stay on the local network"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Its VPN is off: it goes through %s"
 msgstr ""
 
 #: lib/format.js
@@ -112,6 +130,10 @@ msgstr ""
 
 #: lib/format.js
 msgid "Direct"
+msgstr ""
+
+#: lib/format.js
+msgid "Another VPN"
 msgstr ""
 
 #: lib/format.js
@@ -164,11 +186,6 @@ msgstr ""
 
 #: lib/format.js
 msgid "All traffic"
-msgstr ""
-
-#: lib/format.js
-#, javascript-format
-msgid "All traffic goes through %s"
 msgstr ""
 
 #: lib/format.js
@@ -496,7 +513,7 @@ msgid ""
 msgstr ""
 
 #: lib/prefs/common.js
-msgid "Every destination goes out directly."
+msgid "Until it starts, your destinations may not use their VPN."
 msgstr ""
 
 #: lib/prefs/destinations.js
@@ -523,15 +540,6 @@ msgstr ""
 
 #: lib/prefs/destinations.js
 msgid "Destinations that use a VPN"
-msgstr ""
-
-#: lib/prefs/destinations.js
-msgid ""
-"Everything else goes out directly. The first of two equal destinations wins."
-msgstr ""
-
-#: lib/prefs/destinations.js
-msgid "Everything goes out directly."
 msgstr ""
 
 #: lib/prefs/destinations.js lib/rules.js
@@ -649,8 +657,4 @@ msgstr ""
 
 #: lib/prefs/vpns.js
 msgid "Add or edit VPNs in GNOME Settings"
-msgstr ""
-
-#: lib/rules.js
-msgid "Everything goes out directly"
 msgstr ""

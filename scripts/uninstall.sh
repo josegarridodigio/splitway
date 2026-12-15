@@ -31,7 +31,7 @@ systemctl --user --quiet disable --now splitway.service 2>/dev/null || true
 if [ -x "$bin/splitway" ]; then
     if ! "$bin/splitway" cleanup; then
         if [ "$force" = no ]; then
-            printf '\nThe VPNs could not be restored, so nothing was removed.\n' >&2
+            printf '\nThe VPNs could not be restored. Splitway is stopped, but nothing was removed.\n' >&2
             printf 'Fix the problem and try again, or use --force.\n' >&2
             exit 1
         fi
@@ -39,6 +39,16 @@ if [ -x "$bin/splitway" ]; then
 fi
 
 gnome-extensions disable "$uuid" 2>/dev/null || true
+# GNOME remembers it in its lists, and a new installation would start disabled.
+for list in enabled-extensions disabled-extensions; do
+    uuids="$(gsettings get org.gnome.shell "$list" 2>/dev/null || true)"
+    case "$uuids" in
+    *"'$uuid'"*)
+        gsettings set org.gnome.shell "$list" "$(printf '%s' "$uuids" |
+            sed -e "s/'$uuid', //" -e "s/, '$uuid'//" -e "s/'$uuid'//")"
+        ;;
+    esac
+done
 rm -rf "$data/gnome-shell/extensions/$uuid"
 rm -f "$config/systemd/user/splitway.service" "$bin/splitway"
 systemctl --user daemon-reload 2>/dev/null || true

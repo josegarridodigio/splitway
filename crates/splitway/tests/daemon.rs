@@ -10,7 +10,7 @@ use splitway::daemon::{
 use splitway_api::{Cause, Origin, Path};
 use splitway_core::{Config, Traffic, VpnConfig, VpnId, Warning};
 use splitway_dns::{Policy, Route};
-use splitway_nm::VpnState;
+use splitway_nm::{SavedProfile, VpnState};
 use splitway_tailscale::{TsProfileId, TsState};
 use support::{ALWAYS_ON, Fake, ORIGINAL, OnConnect, Rig, config, office, physical};
 
@@ -748,6 +748,20 @@ async fn risky_requests_need_confirmation() {
         },
         Command::SetTailscaleOn(false),
         switch_to("home"),
+        // In a document as on its own.
+        Command::ApplyConfig {
+            rules: vec![],
+            vpns: vec![(
+                office(),
+                VpnConfig {
+                    traffic: Traffic::All,
+                    ..ALWAYS_ON
+                },
+            )],
+            notifications: true,
+        },
+        // Also when it is not connected: its profile changes.
+        Command::SetVpnConfig(VpnId("lab".into()), ALWAYS_ON),
     ];
     let calls = rig.fake.world().calls.len();
     for command in &risky {
@@ -1340,4 +1354,137 @@ async fn a_name_only_tailscale_reaches_says_so_while_it_is_off() {
     assert_eq!(rig.rule(0).cause, Some(Cause::Tailscale));
     rig.send(Command::SetTailscaleOn(false)).await;
     assert_eq!(rig.rule(0).cause, Some(Cause::TailscaleAddress));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_connection_that_negotiates_again_keeps_its_traffic() {
+    let fake = Fake::new();
+    // Split already, so the daemon has no reason to reconnect it.
+    fake.world().vpns.get_mut("office").unwrap().profile = SavedProfile::SPLIT;
+    fake.world().up("office");
+    let dir = tempfile::tempdir().unwrap();
+    let mut rig = Rig::with(fake, config(&[], &["office"]), dir).await;
+    // It was up before the daemon, so nobody here connected it.
+    for state in [VpnState::NeedsAuth, VpnState::Connecting] {
+        rig.fake.world().vpns.get_mut("office").unwrap().state = state;
+        rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+        rig.settle().await;
+        rig.fake.world().up("office");
+        rig.settle().await;
+        assert_eq!(office_view(&rig).config.traffic, Traffic::Chosen);
+    }
+    assert_eq!(rig.notices(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_refused_attempt_the_system_menu_still_means_all_traffic() {
+    let rig = Rig::start(&[]).await;
+    rig.send(Command::SetVpnOn(office(), false)).await;
+    rig.fake.world().vpns.get_mut("office").unwrap().on_connect = OnConnect::IsRefused;
+    rig.send(Command::SetVpnOn(office(), true)).await;
+    rig.wait(2).await;
+    rig.fake.world().up("office");
+    rig.settle().await;
+    assert!(office_view(&rig).carries_all);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_profile_is_not_touched_unless_its_original_is_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = Rig::with(Fake::new(), config(&[], &[]), dir).await;
+    let state = rig.dir.path().join("state.json");
+    let _ = fs::remove_file(&state);
+    fs::create_dir(&state).unwrap();
+    let refused = rig
+        .daemon
+        .send(Command::SetVpnConfig(office(), ALWAYS_ON))
+        .await;
+    assert!(
+        matches!(refused, Err(CommandError::Storage(_))),
+        "{refused:?}"
+    );
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+}
+
+#[tokio::test(start_paused = true)]
+async fn our_own_change_is_never_taken_for_the_original() {
+    let fake = Fake::new();
+    fake.world().vpns.get_mut("office").unwrap().profile = SavedProfile::SPLIT;
+    // Managed since before, but what it had is lost.
+    let dir = tempfile::tempdir().unwrap();
+    let rig = Rig::with(fake, config(&[], &["office"]), dir).await;
+    rig.send(Command::SetVpnConfig(office(), VpnConfig::default()))
+        .await;
+    assert_eq!(
+        rig.fake.world().vpns["office"].profile,
+        SavedProfile::DEFAULT
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rule_is_not_called_direct_while_another_vpn_carries_it() {
+    let rules = [
+        ("203.0.113.7", "office"),
+        ("a.example.com", "office"),
+        ("198.51.100.7", "lab"),
+    ];
+    let rig = Rig::start(&rules).await;
+    rig.send(Command::SetVpnTraffic(VpnId("lab".into()), Traffic::All))
+        .await;
+    rig.send(Command::SetVpnOn(office(), false)).await;
+    rig.settle().await;
+    let other = Some(Cause::OtherVpn { vpn: "LAB".into() });
+    for index in [0, 1] {
+        assert_eq!(
+            (rig.state(index), rig.rule(index).cause),
+            (RuleState::OtherVpn, other.clone())
+        );
+    }
+    let check = rig.daemon.check("203.0.113.7").await.unwrap();
+    assert!(check.reason.contains("LAB"), "{}", check.reason);
+    rig.send(Command::SetVpnTraffic(VpnId("lab".into()), Traffic::Chosen))
+        .await;
+    assert_eq!((rig.state(0), rig.rule(0).cause), (RuleState::Direct, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn turned_off_by_hand_it_stays_off_until_the_next_login() {
+    let rules = [("203.0.113.7", "office")];
+    let rig = Rig::start(&rules).await;
+    rig.send(Command::SetVpnOn(office(), false)).await;
+    rig.settle().await;
+    let Rig {
+        fake, daemon, dir, ..
+    } = rig;
+    daemon.shutdown().await;
+    let rig = Rig::with(fake, config(&rules, &["office"]), dir).await;
+    rig.wait(60).await;
+    assert_eq!((rig.health(), rig.connections()), (VpnHealth::Off, 1));
+
+    let Rig {
+        fake, daemon, dir, ..
+    } = rig;
+    daemon.shutdown().await;
+    fake.world().session = "second".into();
+    let rig = Rig::with(fake, config(&rules, &["office"]), dir).await;
+    rig.wait(10).await;
+    assert_eq!((rig.health(), rig.connections()), (VpnHealth::Healthy, 2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn cleanup_works_without_a_valid_configuration() {
+    let rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    let Rig {
+        fake, daemon, dir, ..
+    } = rig;
+    drop(daemon);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let paths = Paths {
+        config: dir.path().join("config.toml"),
+        state: dir.path().join("state.json"),
+    };
+    fs::write(&paths.config, "not valid").unwrap();
+    assert_eq!(cleanup(&fake, &paths).await.unwrap(), 1);
+    assert_eq!(fake.world().vpns["office"].profile, ORIGINAL);
+    assert_eq!(fs::read_to_string(&paths.config).unwrap(), "not valid");
 }

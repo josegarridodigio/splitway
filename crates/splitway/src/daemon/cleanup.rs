@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use splitway_core::Config;
 use splitway_nm::{Network, NmError, VpnState};
+use tracing::warn;
 
 use super::{Paths, state::State};
 
@@ -36,7 +37,10 @@ pub async fn cleanup(network: &dyn Network, paths: &Paths) -> Result<usize, Clea
     let files = |error: &dyn std::fmt::Display| CleanupError::Files(error.to_string());
     remove_dns(network).await?;
     let mut state = State::load(&paths.state).map_err(|e| files(&e))?;
-    let mut config = Config::load(&paths.config).map_err(|e| files(&e))?;
+    // Giving the profiles back matters more than a file only the user can fix.
+    let mut config = Config::load(&paths.config)
+        .inspect_err(|error| warn!(%error, "the configuration is left as it is"))
+        .ok();
     let mut connected = 0;
     for (vpn, saved) in state.saved.clone() {
         let tunnel = match network.state(&vpn).await {
@@ -61,10 +65,12 @@ pub async fn cleanup(network: &dyn Network, paths: &Paths) -> Result<usize, Clea
         }
         state.applied.remove(&vpn);
         state.saved.remove(&vpn);
-        if let Some(settings) = config.vpns.get_mut(&vpn) {
-            settings.managed = false;
+        if let Some(config) = &mut config {
+            if let Some(settings) = config.vpns.get_mut(&vpn) {
+                settings.managed = false;
+            }
+            config.save(&paths.config).map_err(|e| files(&e))?;
         }
-        config.save(&paths.config).map_err(|e| files(&e))?;
         state.save(&paths.state).map_err(|e| files(&e))?;
     }
     Ok(connected)

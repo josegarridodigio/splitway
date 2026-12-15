@@ -126,7 +126,7 @@ class DaemonPage extends Adw.PreferencesPage {
         this.stopped.add(new Adw.StatusPage({
             icon_name: 'network-vpn-disconnected-symbolic',
             title: _('Splitway is not running'),
-            description: _('Every destination goes out directly.'),
+            description: _('Until it starts, your destinations may not use their VPN.'),
             child: button,
         }));
         this.add(this.stopped);

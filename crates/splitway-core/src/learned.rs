@@ -12,6 +12,7 @@ use crate::RuleId;
 
 /// An address outlives its TTL by far: routes must not move under a session.
 const MIN_LIFETIME: Duration = Duration::from_hours(24);
+const STEP: Duration = Duration::from_hours(1);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Learned {
@@ -30,7 +31,9 @@ impl Learned {
         let expires = now + ttl.max(MIN_LIFETIME);
         let entries = self.by_rule.entry(rule).or_default();
         match entries.iter_mut().find(|e| e.ip == ip) {
-            Some(entry) => entry.expires = entry.expires.max(expires),
+            // Not at every question: each change is written to disk.
+            Some(entry) if expires > entry.expires + STEP => entry.expires = expires,
+            Some(_) => {}
             None => entries.push(Entry { ip, expires }),
         }
     }
@@ -99,5 +102,17 @@ mod tests {
         assert_eq!(learned.addresses(RULE).collect::<Vec<_>>(), [ip(9)]);
         learned.forget(RULE);
         assert_eq!(learned, Learned::default());
+    }
+
+    #[test]
+    fn asking_again_soon_changes_nothing() {
+        let start = SystemTime::UNIX_EPOCH;
+        let mut learned = Learned::default();
+        learned.observe(RULE, ip(1), MINUTE, start);
+        let before = learned.clone();
+        learned.observe(RULE, ip(1), MINUTE, start + 30 * MINUTE);
+        assert_eq!(learned, before);
+        learned.observe(RULE, ip(1), MINUTE, start + 2 * HOUR);
+        assert_ne!(learned, before);
     }
 }

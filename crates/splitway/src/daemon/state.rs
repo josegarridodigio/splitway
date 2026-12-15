@@ -31,6 +31,15 @@ pub(super) struct State {
     /// have the same name and account, and then only this tells them apart.
     #[serde(default)]
     pub(super) tailnets: BTreeMap<TsProfileId, String>,
+    #[serde(default)]
+    pub(super) paused: Paused,
+}
+
+/// The VPNs the user turned off in one login session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Paused {
+    pub(super) session: String,
+    pub(super) vpns: BTreeSet<VpnId>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -13,6 +13,7 @@ use tracing::warn;
 
 use super::{
     Command, CommandError, Notice, Outcome, Reply, Request, engine::Engine, tailscale::Action,
+    vpn::Vpn,
 };
 
 const MAX_HISTORY: usize = 50;
@@ -296,9 +297,7 @@ impl Engine {
             Traffic::All => "traffic-all",
             Traffic::Chosen => "traffic-chosen",
         };
-        let plan = self.plan_config(self.with_traffic(id, traffic), action, vpn.name.clone());
-        let moves = plan.effect.is_some() && vpn.tunnel().is_some();
-        Ok(plan.risking(moves.then(|| "it can interrupt every open connection".to_owned())))
+        Ok(self.plan_config(self.with_traffic(id, traffic), action, vpn.name.clone()))
     }
 
     /// The configuration with this traffic for a VPN. Only one carries it all.
@@ -426,18 +425,38 @@ impl Engine {
             .map(|rule| rule.id)
             .filter(|id| !known(*id))
             .collect();
-        let reconnected = self.vpns.iter().filter(|(id, vpn)| {
-            let managed = config.vpns.get(id).is_some_and(|to| to.managed);
-            managed != vpn.config.managed && vpn.state != VpnState::Down
-        });
-        let names: Vec<&str> = reconnected.map(|(_, vpn)| vpn.name.as_str()).collect();
-        let risk = (!names.is_empty()).then(|| format!("it reconnects {}", names.join(", ")));
+        let risk = self.risk_of(&config);
         let effect = Effect::Configure {
             config: config.into(),
             removed: Removed::Keep,
             resolve,
         };
         Plan::new(effect, action, detail).risking(risk)
+    }
+
+    /// How this configuration can cut connectivity, if it can.
+    fn risk_of(&self, config: &Config) -> Option<String> {
+        let to = |id: &VpnId| config.vpns.get(id).copied().unwrap_or_default();
+        let changed = self
+            .vpns
+            .iter()
+            .filter(|(id, vpn)| to(id).managed != vpn.config.managed);
+        let names: Vec<&str> = changed.map(|(_, vpn)| vpn.name.as_str()).collect();
+        let mut risks = Vec::new();
+        if !names.is_empty() {
+            let names = names.join(", ");
+            risks.push(format!(
+                "it changes the profile of {names}, and reconnects it if it is on"
+            ));
+        }
+        let moves = |(id, vpn): (&VpnId, &Vpn)| {
+            let to = to(id);
+            to.managed && to.traffic != vpn.config.traffic && vpn.tunnel().is_some()
+        };
+        if self.vpns.iter().any(moves) {
+            risks.push("it can interrupt every open connection".to_owned());
+        }
+        (!risks.is_empty()).then(|| risks.join("; "))
     }
 
     /// A VPN that is not mentioned is the same as one with default settings.
@@ -474,6 +493,14 @@ impl Engine {
         for (id, managed) in changes {
             // Both give back what the profile had, which is what undoing needs.
             let was = if managed {
+                let safe = match network.settings(&id).await {
+                    Ok(now) => self.keep_original(&id, now),
+                    Err(error) => Err(CommandError::Network(error.to_string())),
+                };
+                if let Err(error) = safe {
+                    failure = Some(error);
+                    break;
+                }
                 network.manage(&id).await
             } else {
                 let saved = original.get(&id).copied().unwrap_or(SavedProfile::DEFAULT);
@@ -499,8 +526,12 @@ impl Engine {
             for (id, was) in done {
                 if let Err(error) = network.restore(&id, &was).await {
                     warn!(%error, "a profile could not be put back");
+                    return Err(failure);
                 }
             }
+            // Every profile is as it was, so nothing new has to be remembered.
+            self.state.saved = original;
+            self.store();
             return Err(failure);
         }
 
@@ -569,15 +600,39 @@ impl Engine {
 
     /// Makes sure a VPN managed since an earlier run does not carry all traffic.
     pub(super) async fn split(&mut self, id: &VpnId) -> Result<(), NmError> {
-        let was = self.outside.system.network.manage(id).await?;
-        // Only the first value is the user's: later ones may be our own.
-        self.state.saved.entry(id.clone()).or_insert(was);
-        self.store();
+        let network = self.outside.system.network.clone();
+        let now = network.settings(id).await?;
+        // If what it had is lost, this is our own change, not the user's.
+        let original = if now == SavedProfile::SPLIT {
+            SavedProfile::DEFAULT
+        } else {
+            now
+        };
+        if let Err(error) = self.keep_original(id, original) {
+            warn!(%error, "a VPN is left as it is");
+            return Ok(());
+        }
+        let was = network.manage(id).await?;
         if was == SavedProfile::SPLIT {
             Ok(())
         } else {
             self.restart(id).await
         }
+    }
+
+    /// Writes down what a profile has before it is changed for the first time.
+    /// Without that nobody could give it back.
+    fn keep_original(&mut self, id: &VpnId, now: SavedProfile) -> Result<(), CommandError> {
+        if self.state.saved.contains_key(id) {
+            return Ok(());
+        }
+        self.state.saved.insert(id.clone(), now);
+        if let Err(error) = self.state.save(&self.paths.state) {
+            self.state.saved.remove(id);
+            return Err(CommandError::Storage(error.to_string()));
+        }
+        self.stored = self.state.clone();
+        Ok(())
     }
 
     async fn restart(&mut self, id: &VpnId) -> Result<(), NmError> {

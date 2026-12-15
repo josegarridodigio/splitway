@@ -19,14 +19,21 @@ mkdir -p "$work/home" "$work/stubs" "$work/release"
 for name in systemctl gnome-extensions sudo pkexec su; do
     printf '#!/bin/sh\necho "%s $*" >>"%s/calls"\n' "$name" "$work" >"$work/stubs/$name"
 done
-# Remembers one setting, as the real one would.
+# Remembers the settings, as the real one would.
 cat >"$work/stubs/gsettings" <<EOF
 #!/bin/sh
 echo "gsettings \$*" >>"$work/calls"
-if [ "\$1" = get ]; then cat "$work/enabled"; else echo "\$4" >"$work/enabled"; fi
+if [ "\$1" = get ]; then cat "$work/\$3"; else echo "\$4" >"$work/\$3"; fi
+EOF
+# GNOME keeps a second list for what was disabled, and it wins over the first.
+cat >"$work/stubs/gnome-extensions" <<EOF
+#!/bin/sh
+echo "gnome-extensions \$*" >>"$work/calls"
+[ "\$1" != disable ] || echo "['old@example.com', '\$2']" >"$work/disabled-extensions"
 EOF
 chmod +x "$work"/stubs/*
-echo "['other@example.com']" >"$work/enabled"
+echo "['other@example.com']" >"$work/enabled-extensions"
+echo "['old@example.com']" >"$work/disabled-extensions"
 
 # A release whose program only writes down its arguments.
 release() {
@@ -54,7 +61,7 @@ expect "the extension" '[ -f "$extension/extension.js" ]'
 expect "the translation" '[ -f "$extension/locale/es/LC_MESSAGES/splitway.mo" ]'
 expect "no tests or tools in the extension" '[ ! -e "$extension/tests" ] && [ ! -e "$extension/node_modules" ]'
 expect "the service to start" 'grep -q "systemctl --user restart splitway.service" "$work/calls"'
-expect "both extensions enabled" '[ "$(cat "$work/enabled")" = "['"'other@example.com', '$uuid'"']" ]'
+expect "both extensions enabled" '[ "$(cat "$work/enabled-extensions")" = "['"'other@example.com', '$uuid'"']" ]'
 expect "to say what comes next" 'grep -q "Log out and in once" "$work/output"'
 expect "no password" '! grep -qE "^(sudo|pkexec|su) " "$work/calls"'
 
@@ -64,7 +71,7 @@ release 0.0.2
 run sh "$root/scripts/install.sh" || fail "the upgrade"
 expect "the new version" 'grep -q "Installed: splitway 0.0.2" "$work/output"'
 expect "the old files gone" '[ ! -e "$extension/old.js" ]'
-expect "the extension listed once" '[ "$(grep -o "$uuid" "$work/enabled" | wc -l)" = 1 ]'
+expect "the extension listed once" '[ "$(grep -o "$uuid" "$work/enabled-extensions" | wc -l)" = 1 ]'
 expect "nothing half done" '! find "$home" -name "*.new" | grep -q .'
 
 # A download that is not what it should be.
@@ -88,9 +95,19 @@ run sh "$uninstall" || fail "the uninstallation"
 expect "the service stopped before the cleanup" \
     '[ "$(grep -nE "disable --now|splitway cleanup" "$work/calls" | head -n 1 | grep -c disable)" = 1 ]'
 expect "the cleanup" 'grep -q "^splitway cleanup" "$work/calls"'
+expect "nothing left in the lists of GNOME" '! grep -q "$uuid" "$work/enabled-extensions" "$work/disabled-extensions"'
+expect "the other extensions as they were" \
+    'grep -q other@example.com "$work/enabled-extensions" && grep -q old@example.com "$work/disabled-extensions"'
 expect "nothing left" '! find "$home/.local/bin" "$home/.config/systemd" "$home/.local/share" -iname "*splitway*" | grep -q .'
 expect "the destinations kept" '[ -f "$home/.config/splitway/config.toml" ]'
 run sh "$work/uninstall.sh" --purge || fail "a second uninstallation"
 expect "the destinations gone" '[ ! -e "$home/.config/splitway" ] && [ ! -e "$home/.local/state/splitway" ]'
 expect "no password" '! grep -qE "^(sudo|pkexec|su) " "$work/calls"'
+
+# And back, after someone disabled it by hand.
+echo "['$uuid', 'old@example.com']" >"$work/disabled-extensions"
+release 0.0.3
+run sh "$root/scripts/install.sh" || fail "installing again"
+expect "it enabled again" 'grep -q "$uuid" "$work/enabled-extensions" && ! grep -q "$uuid" "$work/disabled-extensions"'
+expect "the other one still disabled" '[ "$(cat "$work/disabled-extensions")" = "['"'old@example.com'"']" ]'
 echo "passed"

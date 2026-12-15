@@ -367,6 +367,11 @@ impl Network for NetworkManager {
             .await
     }
 
+    async fn settings(&self, vpn: &VpnId) -> Result<SavedProfile, NmError> {
+        let (_, mut settings) = self.profile(vpn).await?;
+        Ok(set_never_default(&mut settings, SavedProfile::SPLIT))
+    }
+
     async fn manage(&self, vpn: &VpnId) -> Result<SavedProfile, NmError> {
         self.set_profile(vpn, SavedProfile::SPLIT).await
     }

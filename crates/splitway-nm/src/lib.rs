@@ -133,6 +133,9 @@ pub trait Network: Send + Sync {
     async fn connect(&self, vpn: &VpnId) -> Result<(), NmError>;
     async fn disconnect(&self, vpn: &VpnId) -> Result<(), NmError>;
 
+    /// The settings its profile has now.
+    async fn settings(&self, vpn: &VpnId) -> Result<SavedProfile, NmError>;
+
     /// Stops the VPN from carrying all traffic from its next connection on.
     async fn manage(&self, vpn: &VpnId) -> Result<SavedProfile, NmError>;
 

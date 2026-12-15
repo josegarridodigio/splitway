@@ -6,7 +6,7 @@ import St from 'gi://St';
 
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {ruleLine, ruleState, targetText} from './format.js';
+import {restText, ruleLine, ruleState, targetText} from './format.js';
 
 /** Secondary text: lighter, but with enough contrast to read. */
 export const DIM = 190;
@@ -78,8 +78,7 @@ export class RuleList {
             child: this._list.actor,
         });
         this.section.actor.add_child(this._scroll);
-        const {gettext: _} = t;
-        this._empty = new PopupMenu.PopupMenuItem(_('Everything goes out directly'), {reactive: false});
+        this._empty = new PopupMenu.PopupMenuItem('', {reactive: false});
         this.section.addMenuItem(this._empty);
     }
 
@@ -88,7 +87,8 @@ export class RuleList {
         this.section.destroy();
     }
 
-    update({rules, vpns}) {
+    update(status) {
+        const {rules, vpns} = status;
         const current = new Set(rules.map(rule => rule.id));
         for (const [id, item] of this._items) {
             if (!current.has(id)) {
@@ -109,5 +109,6 @@ export class RuleList {
         });
         this._scroll.visible = rules.length > 0;
         this._empty.visible = rules.length === 0;
+        this._empty.label.text = restText(status, this._t);
     }
 }

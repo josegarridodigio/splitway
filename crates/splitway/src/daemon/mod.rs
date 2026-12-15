@@ -122,6 +122,8 @@ pub enum RuleState {
     ViaVpn,
     /// The VPN is down or not managed: the destination goes out directly.
     Direct,
+    /// The VPN is down, but another one carries the destination.
+    OtherVpn,
     /// No address is known yet, or its route is not in place yet.
     Pending,
     Conflict,
@@ -213,6 +215,9 @@ pub struct System {
     pub network: Arc<dyn Network>,
     pub kernel: Arc<dyn Kernel>,
     pub tailscale: Arc<dyn Tailscale>,
+    /// Names the login session, if there is one. A VPN turned off by hand
+    /// stays off until the next.
+    pub session: Option<String>,
 }
 
 impl fmt::Debug for System {

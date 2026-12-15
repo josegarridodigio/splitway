@@ -29,6 +29,15 @@ export function iconDescription(status, t) {
     }[iconFor(status)];
 }
 
+/** Where goes what is not in the list. */
+export function restText({vpns, rules}, t) {
+    const {gettext: _} = t;
+    const all = vpns.find(vpn => vpn.carries_all);
+    if (all)
+        return _('All traffic goes through %s').replace('%s', () => all.name);
+    return rules.length > 0 ? _('Everything else goes out directly') : _('Everything goes out directly');
+}
+
 /** The target as people write it: without the prefix of a single address. */
 export function targetText(rule) {
     return rule.target.replace(/^([\d.]+)\/32$|^([\da-f:]+)\/128$/i, '$1$2');
@@ -56,6 +65,8 @@ export function causeText(cause, t) {
         return _('Its VPN has reached the limit of addresses');
     case 'local-address':
         return fill(_('It leads to %s, which has to stay on the local network'), cause.address);
+    case 'other-vpn':
+        return fill(_('Its VPN is off: it goes through %s'), cause.vpn);
     case 'vpn-missing':
         return _('Its VPN no longer exists');
     case 'tailscale-address':
@@ -81,6 +92,7 @@ export function ruleState(rule, vpns, t) {
         'disabled': [_('Off'), 'media-playback-pause-symbolic', null],
         'via-vpn': [vpn, 'object-select-symbolic', null],
         'direct': [_('Direct'), 'network-transmit-receive-symbolic', null],
+        'other-vpn': [_('Another VPN'), 'network-vpn-symbolic', causeText(rule.cause, t)],
         'pending': [_('Waiting'), 'content-loading-symbolic', _('No address is known yet')],
         'conflict': [_('Conflict'), 'dialog-warning-symbolic', causeText(rule.cause, t)],
         'shadowed': ['Tailscale', 'dialog-information-symbolic', causeText(rule.cause, t)],

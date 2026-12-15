@@ -139,6 +139,8 @@ Cargo workspace, mirroring Sluice:
   to the VPN server is unknown, or the tunnel would carry itself. All names that
   no other device claims then go to the responder, and from it to the VPN.
 - If the VPN stops answering, all traffic goes out directly, like any rule.
+- "All traffic" includes the destinations of another VPN that is down. They are
+  shown as carried by this one, never as direct.
 - If enabled, the daemon connects at login and reconnects with backoff (5 s
   doubling to 5 min). Turning a VPN off by hand pauses this until it is turned
   on by hand or the next login.
@@ -240,7 +242,7 @@ Cargo workspace, mirroring Sluice:
 
 ### Status and notifications
 
-- Rule states: via VPN, direct (VPN down), pending, conflict, shadowed by
+- Rule states: via VPN, direct (VPN down), other VPN, pending, conflict, shadowed by
   Tailscale, error. "Via VPN"
   requires a kernel route lookup returning that VPN's interface.
 - One notification per drop and per recovery, after a 5 s grace period. None

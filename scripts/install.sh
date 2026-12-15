@@ -108,6 +108,15 @@ systemctl --user daemon-reload
 systemctl --user --quiet enable splitway.service
 systemctl --user restart splitway.service || die "the service did not start: see journalctl --user -u splitway"
 
+# Disabling it, as uninstalling does, puts it in a list that wins over the other.
+disabled="$(gsettings get org.gnome.shell disabled-extensions 2>/dev/null || echo unknown)"
+case "$disabled" in
+*"'$uuid'"*)
+    gsettings set org.gnome.shell disabled-extensions "$(printf '%s' "$disabled" |
+        sed -e "s/'$uuid', //" -e "s/, '$uuid'//" -e "s/'$uuid'//")"
+    ;;
+esac
+
 # GNOME on Wayland learns about new extensions only at login. Until then it can
 # only be told to enable it.
 enabled="$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || echo unknown)"

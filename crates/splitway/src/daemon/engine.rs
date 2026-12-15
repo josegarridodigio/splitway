@@ -68,6 +68,8 @@ pub(super) struct Engine {
     pub(super) suspended: bool,
     /// False while the daemon looks around for the first time.
     pub(super) started: bool,
+    /// Once it is decided which VPNs to connect.
+    pub(super) ready: bool,
     pub(super) awake_since: Option<Instant>,
     pub(super) sync_at: Option<Instant>,
     pub(super) refresh_names_at: Instant,
@@ -150,6 +152,7 @@ impl Engine {
             refused: BTreeSet::new(),
             suspended: false,
             started: false,
+            ready: false,
             awake_since: None,
             sync_at: None,
             refresh_names_at: now + REFRESH_NAMES,
@@ -169,11 +172,17 @@ impl Engine {
                 warn!(%error, "a VPN could not be prepared");
             }
         }
-        for vpn in self.vpns.values_mut().filter(|vpn| vpn.config.managed) {
+        let paused = std::mem::take(&mut self.state.paused);
+        let same_session = self.outside.system.session.as_ref() == Some(&paused.session);
+        for (id, vpn) in self.vpns.iter_mut().filter(|(_, vpn)| vpn.config.managed) {
             let down = vpn.state == VpnState::Down;
+            if down && same_session && paused.vpns.contains(id) {
+                continue;
+            }
             vpn.wanted |= vpn.config.connect_at_login || !down;
             vpn.connect_once |= vpn.config.connect_at_login && down;
         }
+        self.ready = true;
         self.sync().await;
     }
 
@@ -265,6 +274,9 @@ impl Engine {
             }
             if let Err(error) = self.outside.system.network.connect(&id).await {
                 warn!(%error, "a VPN could not be connected");
+                if let Some(vpn) = self.vpns.get_mut(&id) {
+                    vpn.ours = false;
+                }
             }
             self.sync_in(SETTLE);
         }
@@ -406,6 +418,10 @@ impl Engine {
                 let Some(vpn) = self.vpns.get_mut(&id) else {
                     return;
                 };
+                if vpn.state != VpnState::Down {
+                    vpn.ended = true;
+                    vpn.ours = false;
+                }
                 if vpn.stopping {
                     vpn.stopping = false;
                 } else if by_user {

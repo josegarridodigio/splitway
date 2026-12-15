@@ -368,6 +368,7 @@ pub fn status(snapshot: &Snapshot) -> Status {
             daemon::RuleState::Disabled => RuleState::Disabled,
             daemon::RuleState::ViaVpn => RuleState::ViaVpn,
             daemon::RuleState::Direct => RuleState::Direct,
+            daemon::RuleState::OtherVpn => RuleState::OtherVpn,
             daemon::RuleState::Pending => RuleState::Pending,
             daemon::RuleState::Conflict => RuleState::Conflict,
             daemon::RuleState::Shadowed => RuleState::Shadowed,

@@ -76,21 +76,23 @@ async fn network_manager(system: Option<&Connection>) -> DoctorCheck {
 }
 
 async fn permission(system: Option<&Connection>) -> DoctorCheck {
-    let needed = ["network-control", "settings.modify.own"];
     let granted = async {
         let reply = system?.call_method(Some(NM), NM_PATH, Some(NM), "GetPermissions", &());
         let all: HashMap<String, String> = reply.await.ok()?.body().deserialize().ok()?;
-        Some(
-            needed
-                .iter()
-                .all(|name| all.get(&format!("{NM}.{name}")).is_some_and(|v| v == "yes")),
-        )
+        let has = |name: &str| all.get(&format!("{NM}.{name}")).is_some_and(|v| v == "yes");
+        let needed = has("network-control") && has("settings.modify.own");
+        Some((needed, has("settings.modify.system")))
     };
-    let ok = granted.await == Some(true);
-    let detail = if ok {
-        "this user may change the network without a password"
-    } else {
-        "this user may not change the network without a password"
+    let (ok, detail) = match granted.await {
+        Some((true, true)) => (true, "this user may change the network without a password"),
+        Some((true, false)) => (
+            true,
+            "enough, except to manage a VPN that is shared with the other users",
+        ),
+        _ => (
+            false,
+            "this user may not change the network without a password",
+        ),
     };
     check("permission", ok, detail)
 }

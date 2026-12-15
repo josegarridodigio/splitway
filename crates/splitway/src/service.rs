@@ -22,7 +22,7 @@ use tokio::{
     time::sleep,
 };
 use tracing::{error, info, warn};
-use zbus::{Connection, MatchRule, MessageStream, message};
+use zbus::{Connection, MatchRule, MessageStream, OwnedObjectPath, OwnedVariant, message};
 
 use crate::{
     bus,
@@ -86,6 +86,7 @@ async fn start() -> Result<ExitCode, Box<dyn std::error::Error>> {
         network: Arc::new(NetworkManager::new(system_bus.clone())),
         kernel: Arc::new(Netlink),
         tailscale: Arc::new(TailscaleCli::default()),
+        session: login_session(&session).await,
     };
     let mut responder = None;
     let handle = Daemon::spawn(
@@ -119,6 +120,31 @@ async fn start() -> Result<ExitCode, Box<dyn std::error::Error>> {
     info!("stopping");
     handle.shutdown().await;
     Ok(ExitCode::SUCCESS)
+}
+
+/// What tells this login from the next one.
+async fn login_session(bus: &Connection) -> Option<String> {
+    let systemd = Some("org.freedesktop.systemd1");
+    let (manager, unit) = (
+        "org.freedesktop.systemd1.Manager",
+        "org.freedesktop.systemd1.Unit",
+    );
+    let target = &("graphical-session.target",);
+    let at = "/org/freedesktop/systemd1";
+    let reply = bus
+        .call_method(systemd, at, Some(manager), "GetUnit", target)
+        .await
+        .ok()?;
+    let path: OwnedObjectPath = reply.body().deserialize().ok()?;
+    let get = Some("org.freedesktop.DBus.Properties");
+    let reply = bus
+        .call_method(systemd, &path, get, "Get", &(unit, "InvocationID"))
+        .await
+        .ok()?;
+    let value: OwnedVariant = reply.body().deserialize().ok()?;
+    let id = Vec::<u8>::try_from(value).ok()?;
+    let id: [u8; 16] = id.try_into().ok()?;
+    Some(format!("{:032x}", u128::from_be_bytes(id)))
 }
 
 /// Makes sure only one daemon of this user touches the network. The lock lasts

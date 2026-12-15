@@ -4,7 +4,7 @@ import Adw from 'gi://Adw';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
-import {ruleLine, ruleState, targetText} from '../format.js';
+import {restText, ruleLine, ruleState, targetText} from '../format.js';
 import {DaemonPage, Follower, Rows, boxedList} from './common.js';
 
 export const DestinationsPage = GObject.registerClass(
@@ -33,8 +33,8 @@ class DestinationsPage extends DaemonPage {
         this.addGroup(this._group);
     }
 
-    update({rules, vpns}) {
-        const {gettext: _} = this.context.t;
+    update(status) {
+        const {rules, vpns} = status;
         this._vpns = vpns;
         const managed = vpns.filter(vpn => vpn.managed);
         const names = list => list.map(vpn => `${vpn.id} ${vpn.name}`).join();
@@ -45,9 +45,7 @@ class DestinationsPage extends DaemonPage {
         this._vpn.visible = managed.length > 1;
         this._adder.sensitive = managed.length > 0;
         this.rows.update(rules);
-        this._group.description = rules.length > 0
-            ? _('Everything else goes out directly. The first of two equal destinations wins.')
-            : _('Everything goes out directly.');
+        this._group.description = restText(status, this.context.t);
     }
 
     async _add() {

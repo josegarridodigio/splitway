@@ -48,6 +48,10 @@ pub(super) struct Vpn {
     pub(super) put_back: bool,
     /// We are the ones who connected it this time.
     pub(super) ours: bool,
+    /// Its connection ended, even if nobody saw it down.
+    pub(super) ended: bool,
+    /// Someone else began the connection that is on its way.
+    pub(super) from_outside: bool,
 }
 
 impl Vpn {
@@ -72,6 +76,8 @@ impl Vpn {
             pushed: Vec::new(),
             put_back: false,
             ours: false,
+            ended: false,
+            from_outside: false,
         }
     }
 

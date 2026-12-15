@@ -58,14 +58,21 @@ test('addresses are summed up', () => {
 });
 
 test('every state of a rule has a word and an icon of its own', () => {
-    const states = ['disabled', 'via-vpn', 'direct', 'pending', 'conflict', 'shadowed', 'error'];
+    const states = ['disabled', 'via-vpn', 'direct', 'other-vpn', 'pending', 'conflict', 'shadowed', 'error'];
     const shown = states.map(state => Format.ruleState(rule('a.example.com', [], state, {kind: 'vpn-missing'}), [vpn('off')], t));
     equal(new Set(shown.map(s => s.label)).size, states.length);
     equal(new Set(shown.map(s => s.icon)).size, states.length);
     equal(shown[1].label, 'Office');
     equal(shown[2].explanation, null);
-    equal(shown[4].explanation, 'Its VPN no longer exists');
+    equal(shown[5].explanation, 'Its VPN no longer exists');
     equal(Format.ruleState(rule('a.example.com'), [], t).label, 'missing VPN');
+});
+
+test('what is not in the list goes where it is said', () => {
+    const rest = (carries_all, rules) => Format.restText({vpns: [{...vpn('healthy'), carries_all}], rules}, t);
+    equal(rest(false, []), 'Everything goes out directly');
+    equal(rest(false, [rule('a.example.com')]), 'Everything else goes out directly');
+    equal(rest(true, []), 'All traffic goes through Office');
 });
 
 test('every cause is explained', () => {
@@ -75,6 +82,7 @@ test('every cause is explained', () => {
         {kind: 'too-many-addresses'},
         {kind: 'local-address', address: '192.0.2.1'},
         {kind: 'vpn-missing'},
+        {kind: 'other-vpn', vpn: 'Lab'},
         {kind: 'tailscale'},
         {kind: 'exit-node', node: 'server'},
         {kind: 'other-interface', address: '192.0.2.1', interface: 'eth0'},
@@ -84,7 +92,7 @@ test('every cause is explained', () => {
     equal(new Set(causes.map(text)).size, causes.length);
     equal(causes.map(text).filter(line => !line || line.includes('%s')), []);
     equal(text(causes[0]), 'a.example.com already sends the same addresses through Office');
-    equal(text(causes[6]), '192.0.2.1 leaves through eth0');
+    equal(text(causes[7]), '192.0.2.1 leaves through eth0');
     equal(text(null), null);
 });
 

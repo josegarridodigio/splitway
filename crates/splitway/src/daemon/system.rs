@@ -15,7 +15,7 @@ use super::{
     engine::{Engine, RETRY},
     health::Health,
     policy::{Routing, VpnDns},
-    state::Applied,
+    state::{Applied, Paused},
     vpn::{Vpn, upstream},
 };
 
@@ -52,6 +52,12 @@ impl Engine {
             let vpn = self.vpns.entry(profile.id.clone());
             let vpn = vpn.or_insert_with(|| Vpn::new(profile.name.clone(), config));
             vpn.name = profile.name;
+            // Only a connection that begins can come from someone. One that is
+            // up negotiates again at times, and that is nobody's wish.
+            if state != VpnState::Down && (vpn.state == VpnState::Down || vpn.ended) {
+                vpn.from_outside = self.started && !vpn.ours;
+                vpn.ended = false;
+            }
             match &state {
                 VpnState::Up(tunnel) => {
                     if vpn
@@ -67,7 +73,7 @@ impl Engine {
                         vpn.leaving = false;
                         vpn.connect_once = false;
                         vpn.wanted = true;
-                        if self.started && vpn.config.managed && !vpn.ours {
+                        if std::mem::take(&mut vpn.from_outside) && vpn.config.managed {
                             from_outside.push(profile.id.clone());
                         }
                         self.refresh_names_at = Instant::now();
@@ -89,6 +95,8 @@ impl Engine {
                     if vpn.state != VpnState::Down {
                         vpn.ours = false;
                     }
+                    vpn.ended = false;
+                    vpn.from_outside = false;
                     vpn.pushed.clear();
                     vpn.leaving = false;
                     self.state.applied.remove(&profile.id);
@@ -136,6 +144,18 @@ impl Engine {
         }
     }
 
+    /// A restart of the daemon must not turn on what the user turned off.
+    fn remember_paused(&mut self) {
+        let Some(session) = self.outside.system.session.clone().filter(|_| self.ready) else {
+            return;
+        };
+        let off = self
+            .managed()
+            .filter(|(_, vpn)| vpn.config.connect_at_login && !vpn.wanted);
+        let vpns = off.map(|(id, _)| id.clone()).collect();
+        self.state.paused = Paused { session, vpns };
+    }
+
     /// Brings routes, DNS and everything shown in line with the rules.
     pub(super) async fn apply(&mut self) {
         let local = self.local();
@@ -151,6 +171,7 @@ impl Engine {
         self.share_routing();
         self.track_outages();
         self.publish(&plan);
+        self.remember_paused();
         self.store();
     }
 

@@ -71,6 +71,24 @@ impl Engine {
         })
     }
 
+    /// The VPN a destination uses although Splitway did not route it there:
+    /// one that carries everything, or that the user manages alone.
+    fn other_carrier(&self, rule: &Rule) -> Option<(&VpnId, &Vpn)> {
+        let known = match &rule.target {
+            Target::Net(range) => Some(range.addr()),
+            _ => self.state.learned.addresses(rule.id).next(),
+        };
+        let Some(address) = known else {
+            return self.vpns.iter().find(|(_, vpn)| vpn.takes_all());
+        };
+        let interface = self.outside.system.kernel.route_interface(address).ok()?;
+        let uses = |vpn: &Vpn| {
+            vpn.tunnel()
+                .is_some_and(|tunnel| tunnel.interface == interface)
+        };
+        self.vpns.iter().find(|(_, vpn)| uses(vpn))
+    }
+
     /// Puts back routes the kernel no longer has.
     fn repair(&mut self, broken: &BTreeSet<VpnId>) {
         let now = Instant::now();
@@ -133,7 +151,16 @@ impl Engine {
             return (RuleState::Error, Some(Cause::VpnMissing));
         };
         let (true, Some(tunnel)) = (vpn.is_healthy(), vpn.tunnel()) else {
-            return (RuleState::Direct, None);
+            return match self.other_carrier(rule) {
+                Some((id, _)) if *id == rule.vpn => (RuleState::ViaVpn, None),
+                Some((_, other)) => (
+                    RuleState::OtherVpn,
+                    Some(Cause::OtherVpn {
+                        vpn: other.name.clone(),
+                    }),
+                ),
+                None => (RuleState::Direct, None),
+            };
         };
         let destinations: Vec<IpAddr> = match &rule.target {
             // Part of a range can belong to another VPN, so ask about a part that is ours.
