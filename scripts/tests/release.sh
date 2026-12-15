@@ -52,11 +52,16 @@ grep -qF "[99.0.0]: https://example.com/splitway/compare/v$first...v99.0.0" CHAN
 if scripts/version.sh v1.2.3 2>/dev/null; then fail "accepted the tag of another version"; fi
 
 # The same files from the same commit.
-for copy in one two; do
-    scripts/archive.sh program /bin/true test-target "$work/$copy"
-    scripts/archive.sh extension "$work/$copy"
+for mask in 022 077; do
+    (
+        umask "$mask"
+        git clone -q . "$work/$mask"
+        cd "$work/$mask"
+        scripts/archive.sh program /bin/true test-target "$work/made-$mask"
+        scripts/archive.sh extension "$work/made-$mask"
+    )
     sleep 1
 done
-diff -r "$work/one" "$work/two" || fail "the packages depend on when they are made"
-tar -tzf "$work/one/splitway-99.0.0-test-target.tar.gz" | grep "^splitway-99.0.0-test-target/splitway$" >/dev/null || fail "the package lacks the program"
+diff -r "$work/made-022" "$work/made-077" || fail "the packages depend on when or by whom they are made"
+tar -tzf "$work/made-022/splitway-99.0.0-test-target.tar.gz" | grep "^splitway-99.0.0-test-target/splitway$" >/dev/null || fail "the package lacks the program"
 echo "passed"

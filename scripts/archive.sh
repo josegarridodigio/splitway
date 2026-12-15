@@ -24,6 +24,8 @@ extension:2)
     out=$(cd "$2" && pwd)/splitway-$version-extension.zip
     "$root/scripts/build-extension.sh" "$work/extension"
     cd "$work/extension"
+    # Not those of whoever makes it.
+    chmod -R u=rwX,go=rX .
     find . -exec touch -h -d "$date" {} +
     rm -f "$out"
     find . -type f -printf '%P\n' | LC_ALL=C sort | TZ=UTC zip -X -q -@ "$out"

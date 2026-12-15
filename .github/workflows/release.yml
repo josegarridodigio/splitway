@@ -41,7 +41,9 @@ jobs:
       - name: The changelog has notes for it
         if: github.ref_type == 'tag'
         run: python3 scripts/changelog-release.py extract "${GITHUB_REF_NAME#v}"
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq dbus
+      - uses: ./.github/actions/packages
+        with:
+          names: dbus
       - run: cargo test --workspace --locked
 
   build:
@@ -58,7 +60,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gettext
+      - uses: ./.github/actions/packages
+        with:
+          names: gettext
       - run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked -p splitway --target ${{ matrix.target }}
       - run: scripts/archive.sh program target/${{ matrix.target }}/release/splitway ${{ matrix.target }} dist
@@ -83,7 +87,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gettext zip
+      - uses: ./.github/actions/packages
+        with:
+          names: gettext zip
       - run: |
           scripts/archive.sh extension dist
           cp scripts/install.sh dist/

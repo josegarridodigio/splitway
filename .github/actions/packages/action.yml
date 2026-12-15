@@ -1,0 +1,18 @@
+name: Packages of Ubuntu
+description: Installs packages from Ubuntu alone
+inputs:
+  names:
+    description: Which ones, separated by spaces
+    required: true
+runs:
+  using: composite
+  steps:
+    # GitHub's machines add the servers of others, and a failure there stops us.
+    - shell: bash
+      env:
+        NAMES: ${{ inputs.names }}
+      run: |
+        sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
+        sudo apt-get update -qq
+        # shellcheck disable=SC2086 # One word for each package.
+        sudo apt-get install -y -qq $NAMES
