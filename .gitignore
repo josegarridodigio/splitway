@@ -9,3 +9,10 @@
 node_modules/
 *.gschema.compiled
 *.mo
+
+# Pando's local state and settings (the documents in kb/ are versioned)
+/.pando/
+/.pando.toml
+
+# Other projects, cloned to look at
+/refs/

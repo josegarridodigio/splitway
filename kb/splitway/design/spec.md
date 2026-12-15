@@ -1,3 +1,8 @@
+---
+title: "Spec: what Splitway must do"
+tags: [splitway, spec, design]
+---
+
 # Splitway design
 
 Status: approved on 2026-12-15. Amended the same day: Tailscale with several

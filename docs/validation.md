@@ -60,6 +60,8 @@ with the code of 0.1.1:
 | Turn on two VPNs, one right after the other | 10 of 10, each site through its own VPN. With 0.1.0, not connected after 25 s |
 | "Only for chosen sites" on a VPN that is on and carries everything | 10 of 10, and only the chosen sites use it |
 | All traffic through a VPN whose server is in the local network, and back | Works. With 0.1.0 it never did |
+| The VPN's server stops for 40 s | Noticed after 40 s, with a notice. Everything else goes on directly. Back by itself when the server is, with another notice |
+| A command right after the service starts | 10 of 10 |
 | Stop the service with both connected, and while one connects | 0.05 s. With 0.1.0, up to 90 s and killed |
 
 ## Still to be checked
