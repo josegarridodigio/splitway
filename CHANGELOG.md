@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.1.0] - 2026-12-15
+
+### Added
+
 - Daemon that sends listed addresses, ranges, domains and wildcards through a
   VPN and everything else directly, without an administrator password.
 - Direct fallback with a notice when a VPN drops or stops answering, and
@@ -24,4 +32,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Installer and uninstaller that work under the home directory and need no
   password.
 
-[Unreleased]: https://github.com/josegarridodigio/splitway/commits/main
+[Unreleased]: https://github.com/josegarridodigio/splitway/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/josegarridodigio/splitway/releases/tag/v0.1.0
