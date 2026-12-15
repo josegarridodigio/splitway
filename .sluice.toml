@@ -31,3 +31,19 @@ hooks = ["pre-push"]
 key_inputs = ["rustc --version"]
 key_env = ["RUSTFLAGS", "RUSTDOCFLAGS", "CARGO_BUILD_TARGET"]
 paths = ["crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml"]
+
+[gates.eslint]
+cmd = "npm --prefix extension run --silent lint"
+weight = 1
+timeout = "3m"
+hooks = ["pre-commit"]
+key_inputs = ["node --version"]
+paths = ["extension/**"]
+
+[gates.extension]
+cmd = "gjs -m extension/tests/format.test.js"
+weight = 1
+timeout = "2m"
+hooks = ["pre-commit"]
+key_inputs = ["gjs --version"]
+paths = ["extension/**"]

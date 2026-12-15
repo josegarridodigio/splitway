@@ -1,0 +1,9 @@
+{
+  "uuid": "splitway@josegarridodigio.github.io",
+  "name": "Splitway",
+  "description": "Choose what goes through a VPN from the top bar. Listed addresses and domains use the VPN; everything else goes out directly.\n\nNeeds the Splitway daemon, which the installer sets up without asking for a password.",
+  "gettext-domain": "splitway",
+  "shell-version": ["50"],
+  "url": "https://github.com/josegarridodigio/splitway",
+  "version-name": "0.1.0"
+}

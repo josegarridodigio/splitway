@@ -19,7 +19,7 @@ use std::{fmt, net::IpAddr, path::PathBuf, sync::Arc};
 use async_trait::async_trait;
 use ipnet::IpNet;
 use serde::Serialize;
-use splitway_api::{Activity, Origin};
+use splitway_api::{Activity, Cause, Origin};
 use splitway_core::{Config, DomainName, RuleId, VpnConfig, VpnId, Warning};
 use splitway_dns::Upstream;
 use splitway_nm::Network;
@@ -156,7 +156,8 @@ pub struct RuleView {
     pub vpn: VpnId,
     pub enabled: bool,
     pub state: RuleState,
-    pub detail: Option<String>,
+    /// Why it is in that state, when there is something to explain.
+    pub cause: Option<Cause>,
     pub addresses: Vec<IpAddr>,
 }
 

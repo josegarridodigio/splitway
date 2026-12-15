@@ -1,0 +1,14 @@
+{
+  "name": "splitway-extension",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "lint": "eslint --max-warnings 0 .",
+    "test": "gjs -m tests/format.test.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0"
+  }
+}

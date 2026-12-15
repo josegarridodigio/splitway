@@ -6,11 +6,25 @@
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+npm ci --prefix extension            # once, for ESLint
+npm --prefix extension run lint
+gjs -m extension/tests/format.test.js
 git config core.hooksPath .githooks   # runs them on commit and push
 ```
 
 Clippy runs with `pedantic`. If a lint is wrong for a specific case, allow it
 locally with a one-line reason.
+
+## Working on the extension
+
+```sh
+scripts/test-extension.sh screenshots/
+```
+
+It runs the menu in a GNOME Shell of its own, with no window and on private
+buses, against the real daemon on an imaginary network. It checks what a person
+would do and leaves pictures. Run it after changing the extension; it needs
+GNOME Shell 50, so the hooks do not.
 
 ## Rules of the house
 

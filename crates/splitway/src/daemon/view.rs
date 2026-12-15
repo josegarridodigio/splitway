@@ -3,6 +3,7 @@
 use std::{collections::BTreeSet, net::IpAddr};
 
 use ipnet::IpNet;
+use splitway_api::Cause;
 use splitway_core::{Issue, RoutePlan, Rule, Target, VpnId};
 use tokio::time::Instant;
 
@@ -15,7 +16,7 @@ impl Engine {
     pub(super) fn publish(&mut self, plan: &RoutePlan) {
         let mut broken = BTreeSet::new();
         let rules = self.config.rules.iter().map(|rule| {
-            let (state, detail) = self.rule_state(rule, plan, &mut broken);
+            let (state, cause) = self.rule_state(rule, plan, &mut broken);
             let addresses = match &rule.target {
                 Target::Net(net) if net.prefix_len() == net.max_prefix_len() => vec![net.addr()],
                 Target::Net(_) => vec![],
@@ -27,7 +28,7 @@ impl Engine {
                 vpn: rule.vpn.clone(),
                 enabled: rule.enabled,
                 state,
-                detail,
+                cause,
                 addresses,
             }
         });
@@ -78,47 +79,41 @@ impl Engine {
         rule: &Rule,
         plan: &RoutePlan,
         broken: &mut BTreeSet<VpnId>,
-    ) -> (RuleState, Option<String>) {
+    ) -> (RuleState, Option<Cause>) {
         if !rule.enabled {
             return (RuleState::Disabled, None);
         }
         match plan.issues.get(&rule.id) {
             Some(Issue::Conflict { winner }) => {
                 let winner = self.config.rules.iter().find(|r| r.id == *winner);
-                let detail = winner.map(|winner| {
-                    let vpn = self
+                let cause = winner.map(|winner| Cause::EarlierRule {
+                    target: winner.target.to_string(),
+                    vpn: self
                         .vpns
                         .get(&winner.vpn)
-                        .map_or("another VPN", |vpn| &vpn.name);
-                    format!(
-                        "{} already sends the same addresses through {vpn}",
-                        winner.target
-                    )
+                        .map_or(&winner.vpn.0, |vpn| &vpn.name)
+                        .clone(),
                 });
-                return (RuleState::Conflict, detail);
+                return (RuleState::Conflict, cause);
             }
             Some(Issue::LimitReached) => {
-                let detail = "this VPN has reached its limit of 1000 addresses";
-                return (RuleState::Error, Some(detail.to_owned()));
+                return (RuleState::Error, Some(Cause::TooManyAddresses));
             }
-            Some(Issue::UnsafeAddress(ip)) => {
-                let detail = format!("it resolves to {ip}, which must stay on the local network");
-                return (RuleState::Error, Some(detail));
+            Some(Issue::UnsafeAddress(address)) => {
+                return (
+                    RuleState::Error,
+                    Some(Cause::LocalAddress { address: *address }),
+                );
             }
             Some(Issue::ShadowedByTailscale { exit_node }) => {
-                let detail = exit_node.as_ref().map_or_else(
-                    || "Tailscale already routes or resolves it".to_owned(),
-                    |node| format!("Tailscale sends all traffic through {node}"),
-                );
-                return (RuleState::Shadowed, Some(detail));
+                let exit_node = exit_node.clone();
+                let cause = exit_node.map_or(Cause::Tailscale, |node| Cause::ExitNode { node });
+                return (RuleState::Shadowed, Some(cause));
             }
             None => {}
         }
         let Some(vpn) = self.vpns.get(&rule.vpn) else {
-            return (
-                RuleState::Error,
-                Some("its VPN no longer exists".to_owned()),
-            );
+            return (RuleState::Error, Some(Cause::VpnMissing));
         };
         let (true, Some(tunnel)) = (vpn.is_healthy(), vpn.tunnel()) else {
             return (RuleState::Direct, None);
@@ -141,24 +136,14 @@ impl Engine {
         if destinations.is_empty() || self.refused.contains(&rule.vpn) {
             return (RuleState::Pending, None);
         }
-        for ip in destinations {
-            match self.outside.system.kernel.route_interface(ip) {
-                Ok(interface) if interface == tunnel.interface => {}
-                Ok(interface) => {
-                    broken.insert(rule.vpn.clone());
-                    return (
-                        RuleState::Error,
-                        Some(format!("{ip} leaves through {interface}")),
-                    );
-                }
-                Err(error) => {
-                    broken.insert(rule.vpn.clone());
-                    return (
-                        RuleState::Error,
-                        Some(format!("{ip} has no route: {error}")),
-                    );
-                }
-            }
+        for address in destinations {
+            let cause = match self.outside.system.kernel.route_interface(address) {
+                Ok(interface) if interface == tunnel.interface => continue,
+                Ok(interface) => Cause::OtherInterface { address, interface },
+                Err(_) => Cause::NoRoute { address },
+            };
+            broken.insert(rule.vpn.clone());
+            return (RuleState::Error, Some(cause));
         }
         (RuleState::ViaVpn, None)
     }

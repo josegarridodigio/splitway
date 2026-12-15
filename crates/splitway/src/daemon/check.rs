@@ -108,7 +108,7 @@ fn path(probes: &[Probe], snapshot: &Snapshot) -> Path {
 }
 
 fn reason(path: Path, rule: Option<&RuleView>, vpn: Option<&str>, all: &Snapshot) -> String {
-    let because = rule.map(|rule| match (rule.state, &rule.detail) {
+    let because = rule.map(|rule| match (rule.state, &rule.cause) {
         (RuleState::ViaVpn, _) => format!("the rule {} says so", rule.target),
         (RuleState::Direct, _) => {
             let vpn = all.vpns.iter().find(|vpn| vpn.id == rule.vpn);
@@ -121,7 +121,7 @@ fn reason(path: Path, rule: Option<&RuleView>, vpn: Option<&str>, all: &Snapshot
             };
             format!("the rule {} wants {name}, which {why}", rule.target)
         }
-        (_, Some(detail)) => format!("the rule {} does not apply: {detail}", rule.target),
+        (_, Some(cause)) => format!("the rule {} does not apply: {cause}", rule.target),
         (_, None) => format!("the rule {} is not in place yet", rule.target),
     });
     let because = because.unwrap_or_else(|| "no rule mentions it".to_owned());

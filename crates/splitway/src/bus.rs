@@ -331,7 +331,8 @@ pub fn status(snapshot: &Snapshot) -> Status {
             daemon::RuleState::Shadowed => RuleState::Shadowed,
             daemon::RuleState::Error => RuleState::Error,
         },
-        detail: rule.detail.clone(),
+        cause: rule.cause.clone(),
+        detail: rule.cause.as_ref().map(ToString::to_string),
         addresses: rule.addresses.clone(),
     });
     let vpns = snapshot.vpns.iter().map(|vpn| Vpn {

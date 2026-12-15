@@ -14,3 +14,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `splitway` command with JSON output, rehearsals and stable exit codes.
 - MCP server and agent plugin, with the same checks and answers as the command
   line.
+- Top-bar menu for GNOME 50: VPNs, destinations with the path they really take,
+  Tailscale and its profiles, undo and notifications.

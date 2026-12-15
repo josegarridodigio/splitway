@@ -155,7 +155,7 @@ async fn via_vpn_needs_kernel_confirmation() {
     rig.settle().await;
     let rule = rig.rule(0);
     assert_eq!(rule.state, RuleState::Error);
-    assert!(rule.detail.unwrap().contains("eth0"));
+    assert!(rule.cause.unwrap().to_string().contains("eth0"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -400,7 +400,13 @@ async fn conflicts_are_shown_on_the_later_rule() {
         (rig.state(0), rig.state(1)),
         (RuleState::ViaVpn, RuleState::Conflict)
     );
-    assert!(rig.rule(1).detail.unwrap().contains("a.example.com"));
+    assert!(
+        rig.rule(1)
+            .cause
+            .unwrap()
+            .to_string()
+            .contains("a.example.com")
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -597,7 +603,7 @@ async fn an_exit_node_shadows_every_rule_and_says_which() {
     rig.fake.world().tailscale.as_mut().unwrap().exit_node = Some("server".into());
     rig.wait(16).await;
     assert_eq!(rig.state(0), RuleState::Shadowed);
-    assert!(rig.rule(0).detail.unwrap().contains("server"));
+    assert!(rig.rule(0).cause.unwrap().to_string().contains("server"));
     rig.fake.world().tailscale.as_mut().unwrap().exit_node = None;
     rig.wait(16).await;
     assert_eq!(rig.state(0), RuleState::ViaVpn);

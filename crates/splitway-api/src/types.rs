@@ -1,6 +1,6 @@
 //! The JSON the daemon speaks.
 
-use std::{collections::BTreeMap, net::IpAddr};
+use std::{collections::BTreeMap, fmt, net::IpAddr};
 
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::{Deserialize, Serialize};
@@ -34,8 +34,66 @@ pub struct Rule {
     pub enabled: bool,
     pub state: RuleState,
     /// Why it is in that state, when there is something to explain.
+    pub cause: Option<Cause>,
+    /// The cause in words.
     pub detail: Option<String>,
     pub addresses: Vec<IpAddr>,
+}
+
+/// Why a rule is not doing what it says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Cause {
+    /// An earlier rule sends the same addresses through another VPN.
+    EarlierRule {
+        target: String,
+        vpn: String,
+    },
+    /// The VPN carries as many addresses as it may.
+    TooManyAddresses,
+    /// The name leads to an address that must stay on the local network.
+    LocalAddress {
+        address: IpAddr,
+    },
+    VpnMissing,
+    /// Tailscale routes or resolves the destination by itself.
+    Tailscale,
+    /// Tailscale sends all traffic through one device.
+    ExitNode {
+        node: String,
+    },
+    /// The kernel prefers another way.
+    OtherInterface {
+        address: IpAddr,
+        interface: String,
+    },
+    NoRoute {
+        address: IpAddr,
+    },
+}
+
+impl fmt::Display for Cause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EarlierRule { target, vpn } => {
+                write!(f, "{target} already sends the same addresses through {vpn}")
+            }
+            Self::TooManyAddresses => f.write_str("its VPN has reached the limit of addresses"),
+            Self::LocalAddress { address } => {
+                write!(
+                    f,
+                    "it resolves to {address}, which must stay on the local network"
+                )
+            }
+            Self::VpnMissing => f.write_str("its VPN no longer exists"),
+            Self::Tailscale => f.write_str("Tailscale already routes or resolves it"),
+            Self::ExitNode { node } => write!(f, "Tailscale sends all traffic through {node}"),
+            Self::OtherInterface { address, interface } => {
+                write!(f, "{address} leaves through {interface}")
+            }
+            Self::NoRoute { address } => write!(f, "{address} has no route"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

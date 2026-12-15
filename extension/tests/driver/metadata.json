@@ -1,0 +1,6 @@
+{
+  "uuid": "splitway-driver@josegarridodigio.github.io",
+  "name": "Splitway test driver",
+  "description": "Drives the Splitway menu inside an isolated GNOME Shell. Never installed for real.",
+  "shell-version": ["50"]
+}

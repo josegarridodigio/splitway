@@ -1,0 +1,27 @@
+.splitway-menu {
+  width: 27em;
+}
+
+.splitway-rules {
+  max-height: 22em;
+}
+
+.splitway-rule-line {
+  spacing: 0.8em;
+}
+
+.splitway-explanation {
+  font-size: 0.9em;
+}
+
+.splitway-state {
+  font-weight: bold;
+}
+
+.splitway-remove {
+  padding: 0.3em;
+}
+
+.splitway-adder {
+  spacing: 0.5em;
+}
