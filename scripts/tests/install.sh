@@ -61,11 +61,11 @@ echo 49.3 >"$work/shell"
 if run sh "$root/scripts/install.sh"; then fail "installed in a GNOME it is not for"; fi
 expect "which GNOME it needs" 'grep -q "for GNOME 50, and you have GNOME 49" "$work/output"'
 echo 50.1 >"$work/shell"
-lines=$(wc -l <"$root/scripts/install.sh")
-for part in 40 80 $((lines - 2)); do
+length=$(wc -l <"$root/scripts/install.sh")
+for part in 40 80 $((length - 2)); do
     head -n "$part" "$root/scripts/install.sh" >"$work/cut.sh"
     run sh "$work/cut.sh" || true
-    expect "nothing done by $part lines of $lines" '[ ! -s "$work/calls" ]'
+    expect "nothing done by $part lines of $length" '[ ! -s "$work/calls" ]'
 done
 expect "nothing installed yet" '[ -z "$(find "$home" -type f)" ]'
 run sh "$root/scripts/install.sh" || fail "the installation"
