@@ -11,7 +11,8 @@ use futures_util::{StreamExt, stream::BoxStream};
 use ipnet::IpNet;
 use splitway_core::VpnId;
 use splitway_nm::{
-    DnsScope, FailReason, Network, NetworkManager, NmError, NmEvent, SavedProfile, Tunnel, VpnState,
+    ConnectionId, DnsScope, FailReason, Network, NetworkManager, NmError, NmEvent, SavedProfile,
+    Tunnel, VpnState,
 };
 use support::{Fake, OFFICE, Settings, address, entries, path, value};
 use tokio::time::timeout;
@@ -104,8 +105,11 @@ async fn states_follow_networkmanager() {
 async fn physical_is_found_behind_a_full_tunnel() {
     let (fake, nm) = Fake::start().await;
     for up in [false, true] {
+        let mut servers = vec![std::net::IpAddr::from([203, 0, 113, 9])];
         if up {
             fake.world().office_is(5, true);
+            // In the local network no route says where the server is.
+            servers.push([192, 0, 2, 77].into());
         }
         let physical = nm.physical().await.unwrap().unwrap();
         assert_eq!(physical.interface, "eth0");
@@ -114,10 +118,7 @@ async fn physical_is_found_behind_a_full_tunnel() {
             physical.local.gateways,
             [std::net::IpAddr::from([192, 0, 2, 1])]
         );
-        assert_eq!(
-            physical.local.vpn_servers,
-            [std::net::IpAddr::from([203, 0, 113, 9])]
-        );
+        assert_eq!(physical.local.vpn_servers, servers);
         assert_eq!(
             physical
                 .local
@@ -370,6 +371,7 @@ async fn credential_failure_is_distinguished() {
             next(&mut events).await,
             NmEvent::VpnStopped {
                 vpn: office(),
+                connection: ConnectionId(path("ActiveConnection/2").to_string()),
                 by_user
             }
         );
@@ -451,6 +453,7 @@ async fn the_end_of_a_vpn_that_was_already_up_is_recognised() {
     fake.vpn_state_signal(7, 2).await;
     let stopped = NmEvent::VpnStopped {
         vpn: office(),
+        connection: ConnectionId(path("ActiveConnection/2").to_string()),
         by_user: true,
     };
     assert_eq!(next(&mut events).await, stopped);
@@ -480,6 +483,7 @@ async fn calls_are_answered_while_the_signals_of_a_vpn_pile_up() {
     let mut before = 0;
     let stopped = NmEvent::VpnStopped {
         vpn: office(),
+        connection: ConnectionId(path("ActiveConnection/2").to_string()),
         by_user: true,
     };
     while next(&mut events).await != stopped {

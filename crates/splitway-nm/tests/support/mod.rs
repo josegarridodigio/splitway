@@ -119,6 +119,7 @@ impl World {
     }
 
     /// One wired connection, one bridge and the profile of a VPN that is down.
+    #[allow(clippy::too_many_lines)] // One machine, described in one place.
     fn desktop() -> Self {
         let mut w = Self {
             next: 10,
@@ -176,7 +177,13 @@ impl World {
                 ]),
             )]),
         );
-        let data = HashMap::from([("remote", "vpn.example.com"), ("password-flags", "1")]);
+        let data = HashMap::from([
+            (
+                "remote",
+                "vpn.example.com:1194, 192.0.2.77\\:1194:udp 203.0.113.200:443",
+            ),
+            ("password-flags", "1"),
+        ]);
         w.profiles.insert(
             path("Settings/2").to_string(),
             HashMap::from([

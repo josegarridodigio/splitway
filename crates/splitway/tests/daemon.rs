@@ -1256,6 +1256,9 @@ async fn the_tunnel_never_carries_itself() {
         .await;
     assert_eq!(rig.routes(), [DNS]);
     assert!(!office_view(&rig).carries_all);
+    // The rest works meanwhile.
+    rig.add("203.0.113.7").await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
     rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
     rig.wait(6).await;
     assert!(office_view(&rig).carries_all);
@@ -1513,4 +1516,39 @@ async fn it_stops_at_once_while_networkmanager_does_not_answer() {
     assert_eq!(change.await.unwrap(), Err(CommandError::Stopped));
     let saved = Config::load(&rig.dir.path().join("config.toml")).unwrap();
     assert_eq!(saved.rules.iter().count(), 2);
+}
+
+/// The menu's "use it only for chosen sites" on a VPN that is already on.
+#[tokio::test(start_paused = true)]
+async fn managing_a_connected_vpn_and_turning_it_on_connects_it_once() {
+    let fake = Fake::new();
+    fake.world().slow_to_connect = true;
+    let mut rig = Rig::with(fake, config(&[], &[]), tempfile::tempdir().unwrap()).await;
+    for round in 1..=3 {
+        // Connected from outside, carrying everything, and not ours.
+        rig.fake.world().up("office");
+        rig.settle().await;
+        rig.send(Command::SetVpnConfig(office(), ALWAYS_ON)).await;
+        for _ in 0..4 {
+            rig.send(Command::SetVpnOn(office(), true)).await;
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+        rig.wait(3).await;
+        assert_eq!(rig.health(), VpnHealth::Healthy);
+        assert_eq!(
+            rig.connections(),
+            round,
+            "asked for more connections than needed"
+        );
+        assert_eq!(
+            office_view(&rig).config.traffic,
+            Traffic::Chosen,
+            "round {round}"
+        );
+        assert_eq!(rig.notices(), []);
+        rig.send(Command::SetVpnOn(office(), false)).await;
+        rig.send(Command::SetVpnConfig(office(), VpnConfig::default()))
+            .await;
+        rig.settle().await;
+    }
 }

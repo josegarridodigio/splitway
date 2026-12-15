@@ -42,7 +42,7 @@ impl Engine {
             .retain(|id, _| profiles.iter().any(|profile| profile.id == *id));
         let mut from_outside = Vec::new();
         for profile in profiles {
-            let state = network.state(&profile.id).await?;
+            let (state, connection) = network.status(&profile.id).await?;
             let config = self
                 .config
                 .vpns
@@ -54,10 +54,10 @@ impl Engine {
             vpn.name = profile.name;
             // Only a connection that begins can come from someone. One that is
             // up negotiates again at times, and that is nobody's wish.
-            if state != VpnState::Down && (vpn.state == VpnState::Down || vpn.ended) {
-                vpn.from_outside = self.started && !vpn.ours;
-                vpn.ended = false;
+            if connection.is_some() && connection != vpn.connection {
+                vpn.from_outside = self.started && connection != vpn.ours;
             }
+            vpn.connection = connection;
             match &state {
                 VpnState::Up(tunnel) => {
                     if vpn
@@ -92,10 +92,6 @@ impl Engine {
                     vpn.pushed = theirs.copied().collect();
                 }
                 VpnState::Down => {
-                    if vpn.state != VpnState::Down {
-                        vpn.ours = false;
-                    }
-                    vpn.ended = false;
                     vpn.from_outside = false;
                     vpn.pushed.clear();
                     vpn.leaving = false;
@@ -181,6 +177,8 @@ impl Engine {
         local: &LocalNet,
     ) {
         let mut refused = BTreeSet::new();
+        // The rules of that VPN work all the same.
+        let mut unknown_server = false;
         for (id, vpn) in &mut self.vpns {
             let put_back = std::mem::take(&mut vpn.put_back);
             let Some(tunnel) = vpn.tunnel() else { continue };
@@ -198,7 +196,7 @@ impl Engine {
                         // Without its own way to the server, the tunnel would
                         // carry itself and stop working.
                         warn!("the way to the VPN server is not known yet");
-                        refused.insert(id.clone());
+                        unknown_server = true;
                     } else {
                         routes.extend(everything(tunnel.has_ipv6));
                     }
@@ -236,7 +234,7 @@ impl Engine {
                 }
             }
         }
-        if !refused.is_empty() {
+        if !refused.is_empty() || unknown_server {
             self.sync_in(RETRY);
         }
         self.refused = refused;

@@ -15,8 +15,8 @@ use tracing::debug;
 use zbus::{Connection, OwnedObjectPath, Variant};
 
 use crate::{
-    DNS_TUN, DnsScope, Network, NmError, NmEvent, Permissions, Physical, SavedProfile, Tunnel,
-    VpnProfile, VpnState,
+    ConnectionId, DNS_TUN, DnsScope, Network, NmError, NmEvent, Permissions, Physical,
+    SavedProfile, Tunnel, VpnProfile, VpnState,
     bus::{Bus, NM, NOTHING, ROOT, Section, Settings, read},
     events,
     profile::set_never_default,
@@ -245,6 +245,29 @@ impl NetworkManager {
         Ok(None)
     }
 
+    /// The servers of the connected VPNs that are in these networks. There the way
+    /// to them is the network's own, and NetworkManager pins no other.
+    async fn servers_in(&self, subnets: &[IpNet]) -> Result<Vec<IpAddr>, NmError> {
+        let mut connected = BTreeSet::new();
+        for path in self.list(ROOT, NM, "ActiveConnections").await? {
+            if self.bus.get(path.as_str(), ACTIVE, "Vpn").await? == Some(true)
+                && let Some(VpnId(id)) = self.active_id(path.as_str()).await?
+            {
+                connected.insert(id);
+            }
+        }
+        if connected.is_empty() {
+            return Ok(Vec::new());
+        }
+        let all = self.all_settings().await?.into_iter();
+        let profiles = all.filter(|(_, s)| {
+            text(s, "connection", "uuid").is_some_and(|id| connected.contains(&id))
+        });
+        let servers: BTreeSet<IpAddr> = profiles.flat_map(|(_, s)| servers(&s)).collect();
+        let near = |ip: &IpAddr| subnets.iter().any(|net| net.contains(ip));
+        Ok(servers.into_iter().filter(near).collect())
+    }
+
     async fn activate(&self, profile: &OwnedObjectPath) -> Result<OwnedObjectPath, NmError> {
         let any = OwnedObjectPath::try_from(NOTHING)?;
         self.bus
@@ -281,20 +304,21 @@ impl Network for NetworkManager {
         Ok(vpns.filter_map(profile).collect())
     }
 
-    async fn state(&self, vpn: &VpnId) -> Result<VpnState, NmError> {
+    async fn status(&self, vpn: &VpnId) -> Result<(VpnState, Option<ConnectionId>), NmError> {
         let Some(active) = self.active(vpn).await? else {
-            return Ok(VpnState::Down);
+            return Ok((VpnState::Down, None));
         };
-        let active = active.as_str();
-        Ok(match self.bus.get::<u32>(active, VPN, "VpnState").await? {
-            None | Some(6 | 7) => VpnState::Down,
+        let path = active.as_str();
+        let state = match self.bus.get::<u32>(path, VPN, "VpnState").await? {
+            None | Some(6 | 7) => return Ok((VpnState::Down, None)),
             Some(2) => VpnState::NeedsAuth,
             Some(5) => self
-                .tunnel(active)
+                .tunnel(path)
                 .await?
                 .map_or(VpnState::Connecting, VpnState::Up),
             Some(_) => VpnState::Connecting,
-        })
+        };
+        Ok((state, Some(ConnectionId(path.to_owned()))))
     }
 
     async fn physical(&self) -> Result<Option<Physical>, NmError> {
@@ -349,6 +373,8 @@ impl Network for NetworkManager {
                 .subnets
                 .extend(subnets.filter(|net| !is_link_scope(net.addr())));
         }
+        let near = self.servers_in(&local.subnets).await?;
+        local.vpn_servers.extend(near);
         Ok(Some(Physical {
             interface,
             dns: own.dns,
@@ -356,9 +382,10 @@ impl Network for NetworkManager {
         }))
     }
 
-    async fn connect(&self, vpn: &VpnId) -> Result<(), NmError> {
+    async fn connect(&self, vpn: &VpnId) -> Result<ConnectionId, NmError> {
         let (profile, _) = self.profile(vpn).await?;
-        self.activate(&profile).await.map(drop)
+        let active = self.activate(&profile).await?;
+        Ok(ConnectionId(active.to_string()))
     }
 
     async fn disconnect(&self, vpn: &VpnId) -> Result<(), NmError> {
@@ -488,6 +515,22 @@ impl NetworkManager {
         }
         Ok(ids)
     }
+}
+
+/// The servers a profile gives as addresses: `host:port:protocol`, one or more.
+fn servers(settings: &Settings) -> Vec<IpAddr> {
+    let data = settings
+        .get("vpn")
+        .and_then(|vpn| read::<HashMap<String, String>>(vpn, "data"));
+    let remote = data
+        .and_then(|mut data| data.remove("remote"))
+        .unwrap_or_default();
+    let host = |server: &str| {
+        let server = server.replace('\\', "");
+        let whole = server.parse().ok();
+        whole.or_else(|| server.split(':').next()?.parse().ok())
+    };
+    remote.split([',', ' ']).filter_map(host).collect()
 }
 
 fn text(settings: &Settings, section: &str, key: &str) -> Option<String> {

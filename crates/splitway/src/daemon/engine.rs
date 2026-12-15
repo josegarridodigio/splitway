@@ -281,14 +281,17 @@ impl Engine {
             }
         }
         for id in to_connect {
-            if let Some(vpn) = self.vpns.get_mut(&id) {
-                vpn.ours = true;
-            }
-            if let Err(error) = self.outside.system.network.connect(&id).await {
-                warn!(%error, "a VPN could not be connected");
-                if let Some(vpn) = self.vpns.get_mut(&id) {
-                    vpn.ours = false;
+            let begun = self.outside.system.network.connect(&id).await;
+            match (begun, self.vpns.get_mut(&id)) {
+                (Ok(connection), Some(vpn)) => {
+                    // At once, or a request that comes now would begin another.
+                    vpn.state = VpnState::Connecting;
+                    vpn.connection = Some(connection.clone());
+                    vpn.ours = Some(connection);
+                    vpn.from_outside = false;
                 }
+                (Err(error), _) => warn!(%error, "a VPN could not be connected"),
+                (Ok(_), None) => {}
             }
             self.sync_in(SETTLE);
         }
@@ -417,7 +420,6 @@ impl Engine {
                     return;
                 };
                 vpn.retry_at = None;
-                vpn.ours = false;
                 if reason == FailReason::Credentials {
                     vpn.auth_failed = true;
                     // Its own notice replaces the one about the outage.
@@ -426,17 +428,22 @@ impl Engine {
                     self.notify(notice);
                 }
             }
-            NmEvent::VpnStopped { vpn: id, by_user } => {
+            NmEvent::VpnStopped {
+                vpn: id,
+                connection,
+                by_user,
+            } => {
                 let Some(vpn) = self.vpns.get_mut(&id) else {
                     return;
                 };
-                if vpn.state != VpnState::Down {
-                    vpn.ended = true;
-                    vpn.ours = false;
-                }
+                // The end of the previous one can be heard when the next has begun.
+                let previous = vpn
+                    .connection
+                    .as_ref()
+                    .is_some_and(|now| *now != connection);
                 if vpn.stopping {
                     vpn.stopping = false;
-                } else if by_user {
+                } else if by_user && !previous {
                     vpn.give_up();
                 }
             }
@@ -445,6 +452,9 @@ impl Engine {
                 self.domains = None;
                 for vpn in self.vpns.values_mut() {
                     vpn.put_back = true;
+                    // It numbers its connections from the start again.
+                    vpn.connection = None;
+                    vpn.ours = None;
                 }
             }
         }

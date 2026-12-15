@@ -21,7 +21,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use zbus::{MatchRule, Message, MessageStream, message};
 
 use crate::{
-    FailReason, NetworkManager, NmError, NmEvent,
+    ConnectionId, FailReason, NetworkManager, NmError, NmEvent,
     bus::{NM, ROOT, Section},
     client::{ACTIVE, IP4, IP6},
 };
@@ -170,6 +170,7 @@ async fn translate(
                 state,
                 reason,
             }) => {
+                let connection = ConnectionId(path.clone());
                 let vpn = match known.get(&path) {
                     Some(vpn) => vpn.clone(),
                     None => match nm.active_id(&path).await {
@@ -182,6 +183,7 @@ async fn translate(
                     (6, _) => NmEvent::VpnFailed(vpn, FailReason::Other(reason)),
                     (7, _) => NmEvent::VpnStopped {
                         vpn,
+                        connection,
                         by_user: reason == 2,
                     },
                     _ => NmEvent::VpnChanged(vpn),

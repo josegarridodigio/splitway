@@ -78,6 +78,10 @@ impl SavedProfile {
     };
 }
 
+/// One connection of a VPN. The next one has another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionId(pub String);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Permissions {
     /// Enough for the user's own VPNs.
@@ -100,6 +104,8 @@ pub enum NmEvent {
     /// The connection ended. `by_user` covers every program acting for the user.
     VpnStopped {
         vpn: VpnId,
+        /// Which connection ended. Another can have begun already.
+        connection: ConnectionId,
         by_user: bool,
     },
     /// An address, route, DNS server or connection changed somewhere.
@@ -137,9 +143,16 @@ pub enum DnsScope {
 #[async_trait]
 pub trait Network: Send + Sync {
     async fn profiles(&self) -> Result<Vec<VpnProfile>, NmError>;
-    async fn state(&self, vpn: &VpnId) -> Result<VpnState, NmError>;
+    /// How a VPN is, and which of its connections that is about.
+    async fn status(&self, vpn: &VpnId) -> Result<(VpnState, Option<ConnectionId>), NmError>;
+
+    async fn state(&self, vpn: &VpnId) -> Result<VpnState, NmError> {
+        Ok(self.status(vpn).await?.0)
+    }
+
     async fn physical(&self) -> Result<Option<Physical>, NmError>;
-    async fn connect(&self, vpn: &VpnId) -> Result<(), NmError>;
+    /// Begins a connection, and says which.
+    async fn connect(&self, vpn: &VpnId) -> Result<ConnectionId, NmError>;
     async fn disconnect(&self, vpn: &VpnId) -> Result<(), NmError>;
 
     /// The settings its profile has now.
