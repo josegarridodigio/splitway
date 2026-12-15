@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/packages
         with:
-          names: gnome-shell gjs gir1.2-adw-1 gettext dbus locales
+          names: gnome-shell gjs gir1.2-adw-1 adwaita-icon-theme fonts-noto-core gettext dbus locales
       - run: sudo locale-gen es_ES.UTF-8
       - run: gnome-shell --version
       - run: scripts/test-extension.sh pictures

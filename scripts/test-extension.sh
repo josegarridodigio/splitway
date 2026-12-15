@@ -58,7 +58,8 @@ for scenario in full fresh prefs; do
                     sleep 0.2
                 done
             ) &
-            gnome-shell --headless --wayland --no-x11 --virtual-monitor 1280x900 \
+            # Without a graphics card the shell would turn its animations off.
+            gnome-shell --headless --wayland --no-x11 --force-animations --virtual-monitor 1280x900 \
                 >"$SPLITWAY_TEST_OUT/shell.log" 2>&1 || true
             kill $demo $system 2>/dev/null || true
         ' || status=$?

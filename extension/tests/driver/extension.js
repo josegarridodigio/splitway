@@ -82,9 +82,18 @@ export default class Driver extends Extension {
         this._keyboard.notify_keyval(now, symbol, Clutter.KeyState.RELEASED);
     }
 
+    /** Leaves the overview, which cannot be left while the shell starts. */
+    async _desktop() {
+        await until('the shell to start', () => !Main.layoutManager._startingUp);
+        await until('the desktop', () => {
+            if (Main.overview.visible && !Main.overview.animationInProgress)
+                Main.overview.hide();
+            return !Main.overview.visible;
+        });
+    }
+
     async _open() {
-        Main.overview.hide();
-        await until('the desktop', () => !Main.overview.visible && !Main.layoutManager._startingUp);
+        await this._desktop();
         await until('the button', () => this._indicator);
         // A person cannot click on a button before it is drawn.
         await until('the button to be drawn', () => this._indicator.mapped && this._indicator.has_allocation() &&
@@ -273,7 +282,7 @@ export default class Driver extends Extension {
     }
 
     async _prefs() {
-        Main.overview.hide();
+        await this._desktop();
         await until('the button', () => this._indicator);
         // The real window, as GNOME opens it.
         this._indicator.menu._getMenuItems().at(-1).activate(Clutter.get_current_event());
