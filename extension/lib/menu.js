@@ -109,8 +109,8 @@ class Indicator extends PanelMenu.Button {
     }
 
     destroy() {
-        this._client.disconnect(this._changedId);
         this._hideUndo();
+        this._client.disconnect(this._changedId);
         this._dialog?.destroy();
         this._rules.destroy();
         this._adder.destroy();
@@ -217,8 +217,9 @@ class Indicator extends PanelMenu.Button {
     async _removeRule(id) {
         if (!await this._try(() => this._client.removeRule(id)))
             return;
-        this._hideUndo();
         this._undo.visible = true;
+        if (this._undoId)
+            GLib.source_remove(this._undoId);
         this._undoId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, UNDO_SECONDS, () => {
             this._undoId = 0;
             this._undo.visible = false;
@@ -249,6 +250,8 @@ class Indicator extends PanelMenu.Button {
             await action();
             return true;
         } catch (error) {
+            if (error.code === 'Cancelled')
+                return false;
             this._problem.say(errorText(error, this._t));
             // Puts every switch back where it really is.
             this._update();

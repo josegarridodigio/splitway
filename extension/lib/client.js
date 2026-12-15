@@ -12,7 +12,10 @@ const UNIT = 'splitway.service';
 // Changing a Tailscale profile is the slowest thing the daemon does.
 const TIMEOUT_MS = 40000;
 
-/** A problem the daemon explained. `code` is its stable name. */
+/**
+ * A problem the daemon explained. `code` is its stable name, or `Cancelled` when
+ * the client went away meanwhile and whoever asked has gone with it.
+ */
 export class SplitwayError extends Error {
     constructor(code, message) {
         super(message);
@@ -20,6 +23,8 @@ export class SplitwayError extends Error {
     }
 
     static from(error) {
+        if (error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+            return new SplitwayError('Cancelled', error.message);
         const remote = error instanceof GLib.Error ? Gio.DBusError.get_remote_error(error) : null;
         const prefix = `${NAME}.Error.`;
         if (remote?.startsWith(prefix)) {
@@ -74,7 +79,7 @@ export const SplitwayClient = GObject.registerClass({
             this._update(await this._call('GetState'));
         } catch (error) {
             // It may have left again already, and then the watch says so.
-            if (!this._cancellable.is_cancelled())
+            if (error.code !== 'Cancelled' && error.code !== 'NotRunning')
                 console.warn(`Splitway: ${error.message}`);
         }
     }
@@ -149,6 +154,9 @@ export const SplitwayClient = GObject.registerClass({
                 manager, '/org/freedesktop/systemd1', `${manager}.Manager`, method, parameters,
                 null, Gio.DBusCallFlags.NONE, -1, this._cancellable);
         } catch (error) {
+            const known = SplitwayError.from(error);
+            if (known.code === 'Cancelled')
+                throw known;
             Gio.DBusError.strip_remote_error(error);
             throw new SplitwayError('Service', error.message);
         }

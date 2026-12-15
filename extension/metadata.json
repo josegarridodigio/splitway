@@ -1,7 +1,7 @@
 {
   "uuid": "splitway@josegarridodigio.github.io",
   "name": "Splitway",
-  "description": "Choose what goes through a VPN from the top bar. Listed addresses and domains use the VPN; everything else goes out directly.\n\nNeeds the Splitway daemon, which the installer sets up without asking for a password.",
+  "description": "Choose what goes through a VPN from the top bar. Listed addresses and domains use the VPN; everything else goes out directly.\n\nNeeds the Splitway daemon, a separate program. The project's page explains how to install it; no password is needed.\n\nClipboard access: the Copy button of the diagnostics page writes the report to the clipboard. The clipboard is never read.",
   "gettext-domain": "splitway",
   "shell-version": ["50"],
   "url": "https://github.com/josegarridodigio/splitway",

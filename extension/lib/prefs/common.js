@@ -37,6 +37,8 @@ export class Context {
             await action();
             return true;
         } catch (error) {
+            if (error.code === 'Cancelled')
+                return false;
             this.toast(errorText(error, this.t));
             return false;
         }

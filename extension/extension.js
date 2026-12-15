@@ -1,3 +1,7 @@
+// Generated with AI for personal use.
+// Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript
+// and can maintain this code.
+
 // Splitway: choose what goes through a VPN from the top bar.
 //
 // The daemon does the work. This only shows what it says and passes on what

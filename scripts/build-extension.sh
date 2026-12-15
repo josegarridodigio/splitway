@@ -11,6 +11,7 @@ mkdir -p "$target"
 for item in metadata.json extension.js prefs.js stylesheet.css icons lib; do
     cp -R "$source/$item" "$target/"
 done
+cp "$source/../LICENSE" "$target/"
 while read -r language; do
     mkdir -p "$target/locale/$language/LC_MESSAGES"
     msgfmt --output-file="$target/locale/$language/LC_MESSAGES/splitway.mo" "$source/po/$language.po"

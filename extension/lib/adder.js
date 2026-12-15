@@ -90,6 +90,8 @@ export class Adder {
             if (warnings.length > 0)
                 this._problem.say(_('Added. It overlaps your local network, which keeps its own addresses'));
         } catch (error) {
+            if (error.code === 'Cancelled')
+                return;
             this._problem.say(errorText(error, this._t));
         } finally {
             this._busy = false;

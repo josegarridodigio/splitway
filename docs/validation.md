@@ -19,8 +19,32 @@ user and nothing asked for a password.
 A route without a next hop is enough on a point-to-point device, so Splitway
 uses that form.
 
-## Still to be checked with the finished service
+## The finished service (2026-12-15)
 
-- Suspend and resume.
-- Changing routes while the screen is locked.
-- The DNS responder on a real tun device, over UDP and TCP.
+Installed without a password on the same machine, with two listed sites.
+
+| Check | Result |
+|---|---|
+| Managing the VPN and connecting it | Healthy in about 5 s |
+| A listed site, once a second for a minute | 60 of 60 requests through the VPN, with a single change of routes |
+| An unlisted download | Direct, at full line speed |
+| A new subdomain of a wildcard | Through the VPN from its first connection |
+| Adding and removing a rule | Under 0.2 s |
+| `kill -9` on the daemon | The DNS device is back within 3 s; the site kept answering |
+| Stopping the service | Names resolve as usual |
+
+It also found two defects that the tests had missed, because the simulated
+NetworkManager was kinder than the real one. Both are fixed, and the simulation
+now behaves the same:
+
+- the VPN and its device share one `Ip4Config`, so the daemon saw its own routes
+  as the server's;
+- the DNS device's connection says "activating" for seconds after it works.
+
+## Still to be checked
+
+- The menu in a real session.
+- Suspend and resume, and changing routes while the screen is locked.
+- Changing the Tailscale profile with the VPN's rules in place.
+- Cutting the VPN's traffic without disconnecting it. That needs administrator
+  rights on the test machine, so only the simulation covers it.

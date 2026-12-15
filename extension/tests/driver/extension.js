@@ -85,8 +85,8 @@ export default class Driver extends Extension {
 
     async _full() {
         await this._open();
-        const indicator = this._indicator;
-        const client = indicator._client;
+        let indicator = this._indicator;
+        let client = indicator._client;
         await until('the state', () => client.status?.rules.length === 5);
         const rows = () => [...indicator._rules._items.values()];
         check('a row for each rule', rows().length === 5);
@@ -161,6 +161,16 @@ export default class Driver extends Extension {
         await this._shot('notice');
         await until('the second notice', () => [...notifier._shown.values()][0]?.title === notice('%s is back'));
         check('one notice at a time', notifier._source.notifications.length === 1);
+
+        // Leaving with a question in the air must not touch what is gone.
+        const pending = indicator._try(() => client.history());
+        Main.extensionManager.disableExtension(UUID);
+        check('the answer is dropped in silence', await pending === false);
+        Main.extensionManager.enableExtension(UUID);
+        await until('it to return', () => this._indicator);
+        indicator = this._indicator;
+        client = indicator._client;
+        await until('the state again', () => client.status);
 
         // Without a daemon.
         GLib.file_set_contents(`${this._out}/stop`, '');
