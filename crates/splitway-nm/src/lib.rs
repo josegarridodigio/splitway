@@ -63,6 +63,19 @@ pub struct SavedProfile {
     pub never_default6: bool,
 }
 
+impl SavedProfile {
+    /// The VPN carries only the routes it is given.
+    pub const SPLIT: Self = Self {
+        never_default4: true,
+        never_default6: true,
+    };
+    /// What NetworkManager does with a new VPN.
+    pub const DEFAULT: Self = Self {
+        never_default4: false,
+        never_default6: false,
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailReason {
     /// Wrong or missing credentials: trying again would not help.

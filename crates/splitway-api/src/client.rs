@@ -1,0 +1,174 @@
+//! A client of the daemon.
+
+use std::{collections::HashMap, time::Duration};
+
+use futures_util::{Stream, StreamExt};
+use serde::{Serialize, de::DeserializeOwned};
+use zbus::{Connection, DynamicType, MatchRule, MessageStream, Variant, message};
+
+use crate::{
+    ApiError, BUS_NAME, Change, Check, ConfigDocument, ErrorCode, History, INTERFACE, OBJECT,
+    Origin, Status,
+};
+
+/// How a change is asked for.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    pub origin: Origin,
+    /// Only say what would happen.
+    pub dry_run: bool,
+    /// The user knows it can cut connectivity.
+    pub confirmed: bool,
+}
+
+/// A change to ask for. VPNs are given by id, or by name if it is unique.
+#[derive(Debug, Clone)]
+pub enum Call {
+    AddRule {
+        target: String,
+        vpn: String,
+    },
+    RemoveRule(u64),
+    UndoRemove,
+    SetRuleEnabled(u64, bool),
+    SetVpnOn(String, bool),
+    SetVpnConfig {
+        vpn: String,
+        managed: bool,
+        connect_at_login: bool,
+        reconnect: bool,
+    },
+    SetNotifications(bool),
+    SetTailscaleOn(bool),
+    SwitchTailscale(String),
+    ApplyConfig(ConfigDocument),
+}
+
+#[derive(Debug, Clone)]
+pub struct Client {
+    connection: Connection,
+}
+
+impl Client {
+    /// Connects to the session bus. The daemon may still be missing.
+    ///
+    /// # Errors
+    /// There is no session bus.
+    pub async fn connect() -> Result<Self, ApiError> {
+        // Switching a Tailscale profile is the slowest thing the daemon does.
+        let builder = zbus::connection::Builder::session().method_timeout(Duration::from_secs(40));
+        Ok(Self {
+            connection: builder.build().await?,
+        })
+    }
+
+    pub fn new(connection: Connection) -> Self {
+        Self { connection }
+    }
+
+    async fn call<B, R>(&self, method: &str, body: &B) -> Result<R, ApiError>
+    where
+        B: Serialize + DynamicType + Sync,
+        R: DeserializeOwned,
+    {
+        let call =
+            self.connection
+                .call_method(Some(BUS_NAME), OBJECT, Some(INTERFACE), method, body);
+        let reply = call.await?;
+        let text: String = reply.body().deserialize()?;
+        parse(&text)
+    }
+
+    /// # Errors
+    /// The daemon is not running.
+    pub async fn status(&self) -> Result<Status, ApiError> {
+        self.call("GetState", &()).await
+    }
+
+    /// # Errors
+    /// The destination is not valid, or the daemon is not running.
+    pub async fn check(&self, destination: &str) -> Result<Check, ApiError> {
+        self.call("Check", &destination).await
+    }
+
+    /// # Errors
+    /// The daemon is not running.
+    pub async fn history(&self) -> Result<History, ApiError> {
+        self.call("GetHistory", &()).await
+    }
+
+    /// # Errors
+    /// The daemon is not running.
+    pub async fn export(&self) -> Result<ConfigDocument, ApiError> {
+        self.call("ExportConfig", &()).await
+    }
+
+    /// Asks for a change.
+    ///
+    /// # Errors
+    /// The change was refused or failed. Nothing changed then.
+    pub async fn change(&self, call: Call, options: Options) -> Result<Change, ApiError> {
+        let origin = serde_json::to_value(options.origin).map_err(internal)?;
+        let o: HashMap<&str, Variant> = HashMap::from([
+            (
+                "origin",
+                Variant::from(origin.as_str().unwrap_or_default().to_owned()),
+            ),
+            ("dry-run", options.dry_run.into()),
+            ("confirmed", options.confirmed.into()),
+        ]);
+        match call {
+            Call::AddRule { target, vpn } => self.call("AddRule", &(target, vpn, o)).await,
+            Call::RemoveRule(id) => self.call("RemoveRule", &(id, o)).await,
+            Call::UndoRemove => self.call("UndoRemove", &(o,)).await,
+            Call::SetRuleEnabled(id, on) => self.call("SetRuleEnabled", &(id, on, o)).await,
+            Call::SetVpnOn(vpn, on) => self.call("SetVpnOn", &(vpn, on, o)).await,
+            Call::SetVpnConfig {
+                vpn,
+                managed,
+                connect_at_login,
+                reconnect,
+            } => {
+                let body = (vpn, managed, connect_at_login, reconnect, o);
+                self.call("SetVpnConfig", &body).await
+            }
+            Call::SetNotifications(on) => self.call("SetNotifications", &(on, o)).await,
+            Call::SetTailscaleOn(on) => self.call("SetTailscaleOn", &(on, o)).await,
+            Call::SwitchTailscale(id) => self.call("SwitchTailscale", &(id, o)).await,
+            Call::ApplyConfig(document) => {
+                let document = serde_json::to_string(&document).map_err(internal)?;
+                self.call("ApplyConfig", &(document, o)).await
+            }
+        }
+    }
+
+    /// Every new state of the daemon, as it happens.
+    ///
+    /// # Errors
+    /// The bus refused the subscription.
+    pub async fn changes(&self) -> Result<impl Stream<Item = Status> + use<>, ApiError> {
+        let rule = MatchRule::builder()
+            .msg_type(message::Type::Signal)
+            .sender(BUS_NAME)
+            .interface(INTERFACE)
+            .member("StateChanged")
+            .build()?;
+        let signals = MessageStream::for_match_rule(rule, &self.connection, None).await?;
+        Ok(signals.filter_map(|signal| async {
+            let text: String = signal.ok()?.body().deserialize().ok()?;
+            parse(&text).ok()
+        }))
+    }
+}
+
+fn parse<T: DeserializeOwned>(text: &str) -> Result<T, ApiError> {
+    serde_json::from_str(text).map_err(internal)
+}
+
+#[allow(clippy::needless_pass_by_value)] // Used as a function in `map_err`.
+fn internal(error: serde_json::Error) -> ApiError {
+    ApiError::new(
+        ErrorCode::Internal,
+        format!("the daemon speaks another version: {error}"),
+    )
+}

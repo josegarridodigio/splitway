@@ -384,11 +384,7 @@ impl Network for NetworkManager {
     }
 
     async fn manage(&self, vpn: &VpnId) -> Result<SavedProfile, NmError> {
-        let split = SavedProfile {
-            never_default4: true,
-            never_default6: true,
-        };
-        self.set_profile(vpn, split).await
+        self.set_profile(vpn, SavedProfile::SPLIT).await
     }
 
     async fn restore(&self, vpn: &VpnId, saved: &SavedProfile) -> Result<(), NmError> {

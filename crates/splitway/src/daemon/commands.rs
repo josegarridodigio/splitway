@@ -1,210 +1,506 @@
 //! Changes the user asks for.
+//!
+//! Every request is first planned, which checks it and changes nothing, and
+//! then carried out. A rehearsal stops after the plan, and so does a risky
+//! request that nobody confirmed.
 
-use splitway_core::{Config, RuleError, Target, VpnConfig, VpnId};
-use splitway_nm::{NmError, VpnState};
+use std::time::SystemTime;
+
+use splitway_api::{Activity, Origin};
+use splitway_core::{Config, Rule, RuleError, RuleId, Target, VpnConfig, VpnId};
+use splitway_nm::{NmError, SavedProfile, VpnState};
 use tracing::warn;
 
-use super::{Command, CommandError, Outcome, engine::Engine};
+use super::{Command, CommandError, Outcome, Reply, Request, engine::Engine, tailscale::Action};
 
-impl Engine {
-    pub(super) async fn execute(&mut self, command: Command) -> Result<Outcome, CommandError> {
-        let unchanged = Outcome::default();
-        let changed = Outcome {
+const MAX_HISTORY: usize = 50;
+
+/// What carrying out a request takes.
+pub(super) enum Effect {
+    Configure {
+        config: Box<Config>,
+        removed: Removed,
+        /// Rules whose names should be resolved right away.
+        resolve: Vec<RuleId>,
+    },
+    TurnVpn(VpnId, bool),
+    Tailscale(Action),
+}
+
+/// What happens to the rule that can be brought back.
+pub(super) enum Removed {
+    Keep,
+    Replace(usize, Rule),
+    Clear,
+}
+
+/// Who did what, for the history.
+#[derive(Debug)]
+pub(super) struct Note {
+    origin: Origin,
+    action: &'static str,
+    detail: String,
+}
+
+struct Plan {
+    outcome: Outcome,
+    /// `None` when things are already as asked.
+    effect: Option<Effect>,
+    action: &'static str,
+    detail: String,
+}
+
+impl Plan {
+    fn nothing(rule: Option<RuleId>) -> Self {
+        let outcome = Outcome {
+            rule,
+            ..Outcome::default()
+        };
+        Self {
+            outcome,
+            effect: None,
+            action: "",
+            detail: String::new(),
+        }
+    }
+
+    fn new(effect: Effect, action: &'static str, detail: impl Into<String>) -> Self {
+        let outcome = Outcome {
             changed: true,
             ..Outcome::default()
         };
+        Self {
+            outcome,
+            effect: Some(effect),
+            action,
+            detail: detail.into(),
+        }
+    }
+
+    fn about(mut self, rule: RuleId) -> Self {
+        self.outcome.rule = Some(rule);
+        self
+    }
+
+    fn risking(mut self, risk: Option<String>) -> Self {
+        self.outcome.risk = risk;
+        self
+    }
+}
+
+impl Engine {
+    pub(super) async fn execute(&mut self, request: Request, reply: Reply) {
+        let Request {
+            command,
+            origin,
+            dry_run,
+            confirmed,
+        } = request;
+        let Plan {
+            mut outcome,
+            effect,
+            action,
+            detail,
+        } = match self.plan_command(command) {
+            Ok(plan) => plan,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return;
+            }
+        };
+        outcome.dry_run = dry_run;
+        let effect = match effect {
+            Some(effect) if !dry_run => effect,
+            _ => {
+                let _ = reply.send(Ok(outcome));
+                return;
+            }
+        };
+        if let (Some(risk), false) = (&outcome.risk, confirmed) {
+            let _ = reply.send(Err(CommandError::NeedsConfirmation(risk.clone())));
+            return;
+        }
+        let note = Note {
+            origin,
+            action,
+            detail,
+        };
+        let done = match effect {
+            Effect::Tailscale(action) => {
+                // It answers by itself, because it can take long.
+                return self.start_tailscale(action, outcome, note, reply).await;
+            }
+            Effect::Configure {
+                config,
+                removed,
+                resolve,
+            } => self.configure(*config, removed, &resolve).await,
+            Effect::TurnVpn(id, on) => self.turn_vpn(&id, on).await,
+        };
+        if done.is_ok() {
+            self.record(note);
+            self.sync().await;
+        }
+        let _ = reply.send(done.map(|()| outcome));
+    }
+
+    pub(super) fn record(&mut self, note: Note) {
+        let Note {
+            origin,
+            action,
+            detail,
+        } = note;
+        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let at = since.map_or(0, |since| since.as_secs());
+        let action = action.to_owned();
+        self.state.history.insert(
+            0,
+            Activity {
+                at,
+                origin,
+                action,
+                detail,
+            },
+        );
+        self.state.history.truncate(MAX_HISTORY);
+        self.store();
+    }
+
+    // Planning
+
+    fn plan_command(&self, command: Command) -> Result<Plan, CommandError> {
         match command {
-            Command::AddRule { target, vpn } => self.add_rule(&target, &vpn),
+            Command::AddRule { target, vpn } => self.plan_add(&target, &vpn),
             Command::RemoveRule(id) => {
                 let mut config = self.config.clone();
-                let removed = config.rules.remove(id).ok_or(CommandError::UnknownRule)?;
-                self.commit(config)?;
-                // Its addresses stay for an undo; those of the one before do not.
-                if let Some((_, previous)) = self.removed.replace(removed) {
-                    self.state.learned.forget(previous.id);
-                }
-                Ok(Outcome {
-                    rule: Some(id),
-                    ..changed
-                })
+                let (index, rule) = config.rules.remove(id).ok_or(CommandError::UnknownRule)?;
+                let detail = self.describe(&rule);
+                let effect = Effect::Configure {
+                    config: config.into(),
+                    removed: Removed::Replace(index, rule),
+                    resolve: vec![],
+                };
+                Ok(Plan::new(effect, "rule-remove", detail).about(id))
             }
             Command::UndoRemove => {
                 let (index, rule) = self.removed.clone().ok_or(CommandError::NothingToUndo)?;
-                let id = rule.id;
                 if self.config.rules.iter().any(|r| r.target == rule.target) {
                     return Err(CommandError::Duplicate(rule.target.to_string()));
                 }
+                let (id, detail) = (rule.id, self.describe(&rule));
                 let mut config = self.config.clone();
                 config.rules.restore(index, rule);
-                self.commit(config)?;
-                self.removed = None;
-                self.refresh_names(Some(id));
-                Ok(Outcome {
-                    rule: Some(id),
-                    ..changed
-                })
+                let effect = Effect::Configure {
+                    config: config.into(),
+                    removed: Removed::Clear,
+                    resolve: vec![id],
+                };
+                Ok(Plan::new(effect, "rule-undo", detail).about(id))
             }
             Command::SetRuleEnabled(id, enabled) => {
                 let rule = self.config.rules.iter().find(|rule| rule.id == id);
-                if rule.ok_or(CommandError::UnknownRule)?.enabled == enabled {
-                    return Ok(Outcome {
-                        rule: Some(id),
-                        ..unchanged
-                    });
+                let rule = rule.ok_or(CommandError::UnknownRule)?;
+                if rule.enabled == enabled {
+                    return Ok(Plan::nothing(Some(id)));
                 }
+                let detail = self.describe(rule);
                 let mut config = self.config.clone();
                 config.rules.set_enabled(id, enabled);
-                self.commit(config)?;
-                self.refresh_names(Some(id));
-                Ok(Outcome {
-                    rule: Some(id),
-                    ..changed
-                })
+                let effect = Effect::Configure {
+                    config: config.into(),
+                    removed: Removed::Keep,
+                    resolve: vec![id],
+                };
+                let action = if enabled {
+                    "rule-enable"
+                } else {
+                    "rule-disable"
+                };
+                Ok(Plan::new(effect, action, detail).about(id))
             }
-            Command::SetVpnOn(id, on) => self.set_vpn_on(&id, on).await,
-            Command::SetVpnConfig(id, config) => self.set_vpn_config(id, config).await,
-            // The engine takes these apart, because they must not block it.
-            Command::SetTailscaleOn(_) | Command::SwitchTailscale(_) => Ok(unchanged),
-            Command::SetNotifications(notifications) => {
-                if self.config.notifications == notifications {
-                    return Ok(unchanged);
+            Command::SetVpnOn(id, on) => {
+                let vpn = self.vpns.get(&id).ok_or(CommandError::UnknownVpn)?;
+                let is_on = vpn.state != VpnState::Down;
+                if is_on == on && (on || !vpn.wanted) {
+                    return Ok(Plan::nothing(None));
                 }
-                self.commit(Config {
+                let (action, risk) = if on {
+                    (
+                        "vpn-on",
+                        format!("connecting {} can interrupt open connections", vpn.name),
+                    )
+                } else {
+                    (
+                        "vpn-off",
+                        format!("without {} its destinations go out directly", vpn.name),
+                    )
+                };
+                let plan = Plan::new(Effect::TurnVpn(id, on), action, vpn.name.clone());
+                Ok(plan.risking(Some(risk)))
+            }
+            Command::SetVpnConfig(id, to) => {
+                let vpn = self.vpns.get(&id).ok_or(CommandError::UnknownVpn)?;
+                let detail = vpn.name.clone();
+                let mut config = self.config.clone();
+                config.vpns.insert(id, to);
+                Ok(self.plan_config(config, "vpn-set", detail))
+            }
+            Command::SetNotifications(notifications) => {
+                let detail = if notifications { "on" } else { "off" };
+                let config = Config {
                     notifications,
                     ..self.config.clone()
-                })?;
-                Ok(changed)
+                };
+                Ok(self.plan_config(config, "notifications", detail))
+            }
+            Command::ApplyConfig {
+                rules,
+                vpns,
+                notifications,
+            } => self.plan_document(&rules, vpns, notifications),
+            Command::SetTailscaleOn(_) | Command::SwitchTailscale(_) => {
+                let Some((action, name, detail, risk)) = self.plan_tailscale(&command)? else {
+                    return Ok(Plan::nothing(None));
+                };
+                Ok(Plan::new(Effect::Tailscale(action), name, detail).risking(risk))
             }
         }
     }
 
-    fn add_rule(&mut self, target: &str, vpn: &VpnId) -> Result<Outcome, CommandError> {
+    fn describe(&self, rule: &Rule) -> String {
+        let vpn = self
+            .vpns
+            .get(&rule.vpn)
+            .map_or("a missing VPN", |vpn| &vpn.name);
+        format!("{} through {vpn}", rule.target)
+    }
+
+    fn plan_add(&self, target: &str, vpn: &VpnId) -> Result<Plan, CommandError> {
         if !self.vpns.contains_key(vpn) {
             return Err(CommandError::UnknownVpn);
         }
-        let refuse = |error: RuleError| match error {
-            RuleError::Forbidden(_) => CommandError::Forbidden(error.to_string()),
-            error => CommandError::Invalid(error.to_string()),
-        };
-        let target: Target = target.parse().map_err(refuse)?;
+        let target: Target = target.parse().map_err(|e| refuse(target, &e))?;
         let mut config = self.config.clone();
-        let (id, warnings) = match config.rules.add(target.clone(), vpn.clone(), &self.local()) {
-            Ok(added) => added,
-            Err(RuleError::Duplicate(id)) => {
-                let same = config
+        let name = target.to_string();
+        match config.rules.add(target, vpn.clone(), &self.local()) {
+            Ok((id, warnings)) => {
+                let rule = config.rules.iter().find(|rule| rule.id == id);
+                let detail = rule.map_or_default(|rule| self.describe(rule));
+                let effect = Effect::Configure {
+                    config: config.into(),
+                    removed: Removed::Keep,
+                    resolve: vec![id],
+                };
+                let mut plan = Plan::new(effect, "rule-add", detail).about(id);
+                plan.outcome.warnings = warnings;
+                Ok(plan)
+            }
+            Err(RuleError::Duplicate(id))
+                if config
                     .rules
                     .iter()
-                    .any(|rule| rule.id == id && rule.vpn == *vpn);
-                return if same {
-                    Ok(Outcome {
-                        rule: Some(id),
-                        ..Outcome::default()
-                    })
-                } else {
-                    Err(CommandError::Duplicate(target.to_string()))
-                };
+                    .any(|rule| rule.id == id && rule.vpn == *vpn) =>
+            {
+                Ok(Plan::nothing(Some(id)))
             }
-            Err(error) => return Err(refuse(error)),
-        };
-        self.commit(config)?;
-        self.refresh_names(Some(id));
-        Ok(Outcome {
-            changed: true,
-            rule: Some(id),
-            warnings,
-        })
+            Err(error) => Err(refuse(&name, &error)),
+        }
     }
 
-    async fn set_vpn_on(&mut self, id: &VpnId, on: bool) -> Result<Outcome, CommandError> {
+    fn plan_document(
+        &self,
+        rules: &[(String, VpnId, bool)],
+        vpns: Vec<(VpnId, VpnConfig)>,
+        notifications: bool,
+    ) -> Result<Plan, CommandError> {
+        let mentioned = rules
+            .iter()
+            .map(|(_, vpn, _)| vpn)
+            .chain(vpns.iter().map(|(id, _)| id));
+        if mentioned.into_iter().any(|id| !self.vpns.contains_key(id)) {
+            return Err(CommandError::UnknownVpn);
+        }
+        let mut parsed = Vec::with_capacity(rules.len());
+        for (text, vpn, enabled) in rules {
+            let target: Target = text.parse().map_err(|e| refuse(text, &e))?;
+            parsed.push((target, vpn.clone(), *enabled));
+        }
+        let replaced = self.config.rules.replaced(parsed, &self.local());
+        let (rules, warnings) = replaced.map_err(|(target, e)| refuse(&target.to_string(), &e))?;
+        let detail = format!("{} rules", rules.iter().count());
+        let config = Config {
+            rules,
+            vpns: vpns.into_iter().collect(),
+            notifications,
+        };
+        let mut plan = self.plan_config(config, "config-apply", detail);
+        plan.outcome.warnings = warnings;
+        Ok(plan)
+    }
+
+    /// Plans a configuration as a whole. Rules that are new get resolved.
+    fn plan_config(&self, config: Config, action: &'static str, detail: impl Into<String>) -> Plan {
+        if self.same_config(&config) {
+            return Plan::nothing(None);
+        }
+        let known = |id: RuleId| self.config.rules.iter().any(|rule| rule.id == id);
+        let resolve = config
+            .rules
+            .iter()
+            .map(|rule| rule.id)
+            .filter(|id| !known(*id))
+            .collect();
+        let reconnected = self.vpns.iter().filter(|(id, vpn)| {
+            let managed = config.vpns.get(id).is_some_and(|to| to.managed);
+            managed != vpn.config.managed && vpn.state != VpnState::Down
+        });
+        let names: Vec<&str> = reconnected.map(|(_, vpn)| vpn.name.as_str()).collect();
+        let risk = (!names.is_empty()).then(|| format!("it reconnects {}", names.join(", ")));
+        let effect = Effect::Configure {
+            config: config.into(),
+            removed: Removed::Keep,
+            resolve,
+        };
+        Plan::new(effect, action, detail).risking(risk)
+    }
+
+    /// A VPN that is not mentioned is the same as one with default settings.
+    fn same_config(&self, other: &Config) -> bool {
+        let same_vpns = self.config.vpns.keys().chain(other.vpns.keys()).all(|id| {
+            let of = |config: &Config| config.vpns.get(id).copied().unwrap_or_default();
+            of(&self.config) == of(other)
+        });
+        same_vpns
+            && self.config.rules == other.rules
+            && self.config.notifications == other.notifications
+    }
+
+    // Carrying out
+
+    /// Replaces the configuration, or changes nothing.
+    async fn configure(
+        &mut self,
+        config: Config,
+        removed: Removed,
+        resolve: &[RuleId],
+    ) -> Result<(), CommandError> {
+        let mut done: Vec<(VpnId, SavedProfile)> = Vec::new();
+        let changes: Vec<(VpnId, bool)> = self
+            .vpns
+            .iter()
+            .map(|(id, vpn)| (id, vpn, config.vpns.get(id).is_some_and(|to| to.managed)))
+            .filter(|(_, vpn, managed)| vpn.config.managed != *managed)
+            .map(|(id, _, managed)| (id.clone(), managed))
+            .collect();
+        let network = self.outside.system.network.clone();
+        let original = self.state.saved.clone();
+        let mut failure = None;
+        for (id, managed) in changes {
+            // Both give back what the profile had, which is what undoing needs.
+            let was = if managed {
+                network.manage(&id).await
+            } else {
+                let saved = original.get(&id).copied().unwrap_or(SavedProfile::DEFAULT);
+                network
+                    .restore(&id, &saved)
+                    .await
+                    .map(|()| SavedProfile::SPLIT)
+            };
+            match was {
+                Ok(was) => done.push((id, was)),
+                Err(error) => {
+                    failure = Some(CommandError::Network(error.to_string()));
+                    break;
+                }
+            }
+        }
+        if failure.is_none()
+            && let Err(error) = config.save(&self.paths.config)
+        {
+            failure = Some(CommandError::Storage(error.to_string()));
+        }
+        if let Some(failure) = failure {
+            for (id, was) in done {
+                if let Err(error) = network.restore(&id, &was).await {
+                    warn!(%error, "a profile could not be put back");
+                }
+            }
+            return Err(failure);
+        }
+
+        self.config = config;
+        let mut to_restart = Vec::new();
+        for (id, was) in done {
+            let managed = self.config.vpns.get(&id).is_some_and(|to| to.managed);
+            let saved = if managed {
+                *self.state.saved.entry(id.clone()).or_insert(was)
+            } else {
+                self.state
+                    .saved
+                    .remove(&id)
+                    .unwrap_or(SavedProfile::DEFAULT)
+            };
+            if saved != SavedProfile::SPLIT {
+                to_restart.push(id);
+            }
+        }
+        for (id, vpn) in &mut self.vpns {
+            vpn.config = self.config.vpns.get(id).copied().unwrap_or_default();
+        }
+        match removed {
+            Removed::Keep => {}
+            Removed::Clear => self.removed = None,
+            Removed::Replace(index, rule) => {
+                // Its addresses stay for an undo; those of the one before do not.
+                if let Some((_, previous)) = self.removed.replace((index, rule)) {
+                    self.state.learned.forget(previous.id);
+                }
+            }
+        }
+        self.store();
+        for id in to_restart {
+            if let Err(error) = self.restart(&id).await {
+                warn!(%error, "a VPN could not be reconnected");
+            }
+        }
+        for id in resolve {
+            self.refresh_names(Some(*id));
+        }
+        Ok(())
+    }
+
+    async fn turn_vpn(&mut self, id: &VpnId, on: bool) -> Result<(), CommandError> {
         let network = self.outside.system.network.clone();
         let vpn = self.vpns.get_mut(id).ok_or(CommandError::UnknownVpn)?;
-        let is_on = vpn.state != VpnState::Down;
         if on {
-            if is_on {
-                return Ok(Outcome::default());
-            }
             vpn.auth_failed = false;
             vpn.backoff.reset();
             vpn.wanted = true;
             vpn.connect_once = true;
             vpn.retry_at = None;
-        } else {
-            let was_wanted = vpn.wanted;
-            if is_on {
-                network
-                    .disconnect(id)
-                    .await
-                    .map_err(|e| CommandError::Network(e.to_string()))?;
-            }
-            vpn.give_up();
-            return Ok(Outcome {
-                changed: is_on || was_wanted,
-                ..Outcome::default()
-            });
+            return Ok(());
         }
-        Ok(Outcome {
-            changed: true,
-            ..Outcome::default()
-        })
+        if vpn.state != VpnState::Down {
+            network
+                .disconnect(id)
+                .await
+                .map_err(|e| CommandError::Network(e.to_string()))?;
+        }
+        vpn.give_up();
+        Ok(())
     }
 
-    async fn set_vpn_config(&mut self, id: VpnId, to: VpnConfig) -> Result<Outcome, CommandError> {
-        let refuse = |error: NmError| CommandError::Network(error.to_string());
-        let from = self.vpns.get(&id).ok_or(CommandError::UnknownVpn)?.config;
-        if from == to {
-            return Ok(Outcome::default());
-        }
-        let mut config = self.config.clone();
-        config.vpns.insert(id.clone(), to);
-        self.commit(config)?;
-        if let Some(vpn) = self.vpns.get_mut(&id) {
-            vpn.config = to;
-        }
-        let done = match (from.managed, to.managed) {
-            (false, true) => self.split(&id).await,
-            (true, false) => self.unsplit(&id).await,
-            _ => Ok(()),
-        };
-        if let Err(error) = done {
-            let mut config = self.config.clone();
-            config.vpns.insert(id.clone(), from);
-            self.commit(config)?;
-            if let Some(vpn) = self.vpns.get_mut(&id) {
-                vpn.config = from;
-            }
-            return Err(refuse(error));
-        }
-        Ok(Outcome {
-            changed: true,
-            ..Outcome::default()
-        })
-    }
-
-    /// Stops a VPN from carrying all traffic, reconnecting it if it already does.
+    /// Makes sure a VPN managed since an earlier run does not carry all traffic.
     pub(super) async fn split(&mut self, id: &VpnId) -> Result<(), NmError> {
         let was = self.outside.system.network.manage(id).await?;
-        let was_split = was.never_default4 && was.never_default6;
         // Only the first value is the user's: later ones may be our own.
         self.state.saved.entry(id.clone()).or_insert(was);
         self.store();
-        if was_split {
+        if was == SavedProfile::SPLIT {
             Ok(())
         } else {
             self.restart(id).await
         }
-    }
-
-    /// Gives a VPN its original settings back, reconnecting it to apply them.
-    async fn unsplit(&mut self, id: &VpnId) -> Result<(), NmError> {
-        if let Some(saved) = self.state.saved.get(id).copied() {
-            self.outside.system.network.restore(id, &saved).await?;
-            self.state.saved.remove(id);
-            self.store();
-            if !(saved.never_default4 && saved.never_default6) {
-                return self.restart(id).await;
-            }
-        }
-        Ok(())
     }
 
     async fn restart(&mut self, id: &VpnId) -> Result<(), NmError> {
@@ -218,14 +514,6 @@ impl Engine {
         self.outside.system.network.disconnect(id).await
     }
 
-    fn commit(&mut self, config: Config) -> Result<(), CommandError> {
-        config
-            .save(&self.paths.config)
-            .map_err(|e| CommandError::Storage(e.to_string()))?;
-        self.config = config;
-        Ok(())
-    }
-
     /// Writes the state file if it changed.
     pub(super) fn store(&mut self) {
         if self.state != self.stored {
@@ -234,5 +522,13 @@ impl Engine {
                 Err(error) => warn!(%error, "the state could not be saved"),
             }
         }
+    }
+}
+
+fn refuse(target: &str, error: &RuleError) -> CommandError {
+    match error {
+        RuleError::Duplicate(_) => CommandError::Duplicate(target.to_owned()),
+        RuleError::Forbidden(_) => CommandError::Forbidden(format!("{target}: {error}")),
+        RuleError::Invalid(_) => CommandError::Invalid(format!("{target:?}: {error}")),
     }
 }

@@ -9,6 +9,7 @@ use std::{
 
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
+use splitway_api::Activity;
 use splitway_core::{Learned, VpnId};
 use splitway_nm::SavedProfile;
 
@@ -22,6 +23,9 @@ pub(super) struct State {
     /// The routes left on each live device, so that a new run can remove them.
     #[serde(default)]
     pub(super) applied: BTreeMap<VpnId, Applied>,
+    /// The latest changes, the newest first.
+    #[serde(default)]
+    pub(super) history: Vec<Activity>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

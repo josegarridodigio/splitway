@@ -49,6 +49,11 @@ impl DaemonPolicy {
         *self.routing.write().unwrap_or_else(PoisonError::into_inner) = routing;
     }
 
+    /// The rule for a name, whatever the state of its VPN.
+    pub(super) fn rule_for(&self, name: &DomainName) -> Option<RuleId> {
+        self.read(|routing| match_name(&routing.rules, name).map(|rule| rule.id))
+    }
+
     fn read<T>(&self, f: impl FnOnce(&Routing) -> T) -> T {
         f(&self.routing.read().unwrap_or_else(PoisonError::into_inner))
     }

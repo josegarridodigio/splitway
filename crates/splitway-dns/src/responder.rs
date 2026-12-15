@@ -3,7 +3,10 @@
 use std::{net::IpAddr, time::Duration};
 
 use async_trait::async_trait;
-use hickory_proto::{op::ResponseCode, rr::RecordType};
+use hickory_proto::{
+    op::{Message, ResponseCode},
+    rr::RecordType,
+};
 use splitway_core::{DomainName, RuleId};
 use tokio::time::timeout;
 use tracing::warn;
@@ -11,7 +14,7 @@ use tracing::warn;
 use crate::{
     Upstream,
     forward::forward,
-    message::{Query, addresses},
+    message::{Query, address_query, addresses},
 };
 
 /// How long an answer waits for its route.
@@ -56,6 +59,20 @@ pub struct Responder<P> {
 impl<P: Policy> Responder<P> {
     pub fn new(policy: P) -> Self {
         Self { policy }
+    }
+
+    /// The IPv4 addresses of a name, resolved and routed like any other query.
+    pub async fn lookup(&self, name: &DomainName) -> Vec<IpAddr> {
+        let Some(bytes) = address_query(name) else {
+            return Vec::new();
+        };
+        let Some(reply) = self.answer(&bytes, Transport::Tcp).await else {
+            return Vec::new();
+        };
+        let Ok(reply) = Message::from_vec(&reply) else {
+            return Vec::new();
+        };
+        addresses(&reply).into_iter().map(|(ip, _)| ip).collect()
     }
 
     /// Answers one query. `None` means it deserves no answer.

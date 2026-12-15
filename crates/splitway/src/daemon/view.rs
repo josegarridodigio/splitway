@@ -44,7 +44,9 @@ impl Engine {
             vpns: vpns.collect(),
             rules,
             tailscale: self.tailscale.status.clone(),
+            direct_interface: self.physical.as_ref().map(|p| p.interface.clone()),
             notifications: self.config.notifications,
+            can_undo: self.removed.is_some(),
         };
         self.out.publish.send_if_modified(|current| {
             let changed = *current != snapshot;

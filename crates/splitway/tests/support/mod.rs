@@ -1,4 +1,5 @@
 //! A scripted network, kernel and resolver, and a clock that jumps.
+#![allow(dead_code)] // Each test binary uses a part of this module.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -56,6 +57,9 @@ pub struct World {
     pub calls: Vec<(Duration, String)>,
     pub refreshed: Vec<String>,
     pub peers: HashSet<IpAddr>,
+    pub names: BTreeMap<String, Vec<IpAddr>>,
+    /// Profiles that cannot be changed.
+    pub locked: Vec<String>,
     /// The kernel ignores our routes, as when another program outranks them.
     pub kernel_ignores_routes: bool,
     pub refuse_routes: bool,
@@ -168,6 +172,8 @@ impl Fake {
             calls: vec![],
             refreshed: vec![],
             peers: HashSet::new(),
+            names: BTreeMap::new(),
+            locked: vec![],
             kernel_ignores_routes: false,
             refuse_routes: false,
             tailscale: None,
@@ -259,6 +265,9 @@ impl Network for Fake {
     async fn manage(&self, vpn: &VpnId) -> Result<SavedProfile, NmError> {
         let mut world = self.world();
         world.log(format!("manage {}", vpn.0));
+        if world.locked.contains(&vpn.0) {
+            return Err(NmError::Denied("locked".into()));
+        }
         let split = SavedProfile {
             never_default4: true,
             never_default6: true,
@@ -353,6 +362,14 @@ impl Resolver for Fake {
 
     async fn refresh(&self, name: &DomainName) {
         self.world().refreshed.push(name.to_string());
+    }
+
+    async fn lookup(&self, name: &DomainName) -> Vec<IpAddr> {
+        self.world()
+            .names
+            .get(name.as_str())
+            .cloned()
+            .unwrap_or_default()
     }
 }
 

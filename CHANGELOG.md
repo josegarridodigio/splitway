@@ -3,3 +3,12 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+
+- Daemon that sends listed addresses, ranges, domains and wildcards through a
+  VPN and everything else directly, without an administrator password.
+- Direct fallback with a notice when a VPN drops or stops answering, and
+  reconnection by itself.
+- Tailscale beside it: state, several profiles, and rules it would take first.
+- `splitway` command with JSON output, rehearsals and stable exit codes.

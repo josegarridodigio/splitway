@@ -20,7 +20,7 @@ use tokio::{
 use tracing::{info, warn};
 
 use super::{
-    Command, DaemonPolicy, Input, Notice, Outcome, Paths, Resolver, Snapshot, System,
+    DaemonPolicy, Input, Notice, Paths, Resolver, Snapshot, System,
     health::{Health, PROBE_INTERVAL},
     state::State,
     tailscale::Watch,
@@ -415,16 +415,9 @@ impl Engine {
 
     async fn receive(&mut self, input: Input) {
         match input {
-            Input::Command(
-                command @ (Command::SetTailscaleOn(_) | Command::SwitchTailscale(_)),
-                reply,
-            ) => self.command_tailscale(command, reply).await,
-            Input::Command(command, reply) => {
-                let result = self.execute(command).await;
-                if matches!(result, Ok(Outcome { changed: true, .. })) {
-                    self.sync().await;
-                }
-                let _ = reply.send(result);
+            Input::Request(request, reply) => self.execute(request, reply).await,
+            Input::History(reply) => {
+                let _ = reply.send(self.state.history.clone());
             }
             Input::Learned(rule, addresses, routed) => {
                 if self.config.rules.iter().any(|r| r.id == rule && r.enabled) {

@@ -12,6 +12,7 @@ categories.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+clap.workspace = true
 futures-util.workspace = true
 ipnet.workspace = true
 netlink-packet-core.workspace = true
@@ -21,6 +22,7 @@ netlink-sys.workspace = true
 nix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+splitway-api.workspace = true
 splitway-core.workspace = true
 splitway-dns.workspace = true
 splitway-nm.workspace = true
@@ -29,8 +31,11 @@ tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
+jsonschema.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

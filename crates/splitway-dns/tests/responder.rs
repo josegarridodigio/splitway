@@ -268,3 +268,15 @@ async fn probe_tells_a_live_server_from_a_silent_one() {
     assert!(probe(&Server::start(Zone::refusing()).await.upstream()).await);
     assert!(!probe(&Server::silent().await.upstream()).await);
 }
+
+#[tokio::test]
+async fn lookup_resolves_and_routes() {
+    let server = Server::start(Zone::new().with("a.example.com", address([203, 0, 113, 1]))).await;
+    let policy = FakePolicy::new(vpn(&server));
+    let log = policy.log();
+    let found = Responder::new(policy)
+        .lookup(&"a.example.com".parse().unwrap())
+        .await;
+    assert_eq!(found, [IpAddr::from([203, 0, 113, 1])]);
+    assert_eq!(log.routed().len(), 1);
+}

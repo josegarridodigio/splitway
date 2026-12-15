@@ -11,6 +11,7 @@ use tracing::warn;
 
 use super::{
     Command, CommandError, Input, Outcome, Reply,
+    commands::Note,
     engine::{Engine, SETTLE},
 };
 
@@ -29,10 +30,23 @@ pub(super) struct Watch {
     pub(super) poll_at: Option<Instant>,
 }
 
-enum Action {
+#[derive(Debug)]
+pub(super) enum Action {
     SetUp(bool),
     Switch(TsProfileId),
 }
+
+/// An action that has ended, and who waits for it.
+#[derive(Debug)]
+pub(super) struct Finished {
+    result: Result<(), TsError>,
+    outcome: Outcome,
+    note: Note,
+    reply: Reply,
+}
+
+/// What a request comes to: the action, its name, what it is about and its risk.
+type Planned = (Action, &'static str, String, Option<String>);
 
 impl Watch {
     pub(super) fn new() -> Self {
@@ -71,7 +85,7 @@ impl Engine {
     }
 
     /// Reads its state, after carrying out an action if there is one.
-    fn ask_tailscale(&mut self, action: Option<(Action, Reply)>) {
+    fn ask_tailscale(&mut self, action: Option<(Action, Outcome, Note, Reply)>) {
         self.tailscale.poll_at = None;
         self.tailscale.turn += 1;
         let turn = self.tailscale.turn;
@@ -79,8 +93,18 @@ impl Engine {
         let input = self.out.input.clone();
         tokio::spawn(async move {
             let action = match action {
-                Some((Action::SetUp(on), reply)) => Some((tailscale.set_up(on).await, reply)),
-                Some((Action::Switch(id), reply)) => Some((tailscale.switch(&id).await, reply)),
+                Some((action, outcome, note, reply)) => {
+                    let result = match action {
+                        Action::SetUp(on) => tailscale.set_up(on).await,
+                        Action::Switch(id) => tailscale.switch(&id).await,
+                    };
+                    Some(Finished {
+                        result,
+                        outcome,
+                        note,
+                        reply,
+                    })
+                }
                 None => None,
             };
             let status = tailscale.status().await;
@@ -97,29 +121,27 @@ impl Engine {
     }
 
     /// Starts an action. The answer to `reply` comes when it has finished.
-    pub(super) async fn command_tailscale(&mut self, command: Command, reply: Reply) {
-        let action = match self.plan_tailscale(command) {
-            Ok(Some(action)) => action,
-            Ok(None) => {
-                let _ = reply.send(Ok(Outcome::default()));
-                return;
-            }
-            Err(error) => {
-                let _ = reply.send(Err(error));
-                return;
-            }
-        };
+    pub(super) async fn start_tailscale(
+        &mut self,
+        action: Action,
+        outcome: Outcome,
+        note: Note,
+        reply: Reply,
+    ) {
         if !matches!(action, Action::SetUp(false))
             && let Some(status) = &mut self.tailscale.status
         {
             status.state = TsState::Starting;
         }
-        self.ask_tailscale(Some((action, reply)));
+        self.ask_tailscale(Some((action, outcome, note, reply)));
         self.apply().await;
     }
 
     /// Checks a request. `None` means there is nothing to do.
-    fn plan_tailscale(&self, command: Command) -> Result<Option<Action>, CommandError> {
+    pub(super) fn plan_tailscale(
+        &self,
+        command: &Command,
+    ) -> Result<Option<Planned>, CommandError> {
         let absent = || CommandError::Tailscale(TsError::NotInstalled.to_string());
         let status = self.tailscale.status.as_ref().ok_or_else(absent)?;
         if !status.can_control {
@@ -128,15 +150,35 @@ impl Engine {
         match command {
             Command::SetTailscaleOn(on) => {
                 let is_on = status.state != TsState::Stopped;
-                Ok((is_on != on).then_some(Action::SetUp(on)))
+                if is_on == *on {
+                    return Ok(None);
+                }
+                let (name, risk) = if *on {
+                    ("tailscale-on", None)
+                } else {
+                    let risk = "turning Tailscale off cuts every connection that uses it";
+                    ("tailscale-off", Some(risk.to_owned()))
+                };
+                Ok(Some((Action::SetUp(*on), name, String::new(), risk)))
             }
             Command::SwitchTailscale(id) => {
                 if !status.can_switch {
                     return Err(CommandError::Tailscale(TsError::Format.to_string()));
                 }
-                let profile = status.profiles.iter().find(|profile| profile.id == id);
+                let profile = status.profiles.iter().find(|profile| profile.id == *id);
                 let profile = profile.ok_or(CommandError::UnknownProfile)?;
-                Ok((!profile.active).then_some(Action::Switch(id)))
+                if profile.active {
+                    return Ok(None);
+                }
+                let risk = "changing profile cuts every connection of the current one";
+                let detail = profile.label.clone();
+                let action = Action::Switch(id.clone());
+                Ok(Some((
+                    action,
+                    "tailscale-switch",
+                    detail,
+                    Some(risk.to_owned()),
+                )))
             }
             _ => Ok(None),
         }
@@ -146,7 +188,7 @@ impl Engine {
         &mut self,
         turn: u64,
         status: Result<TsStatus, TsError>,
-        action: Option<(Result<(), TsError>, Reply)>,
+        action: Option<Finished>,
     ) {
         if turn == self.tailscale.turn {
             let wait = match &status {
@@ -169,16 +211,18 @@ impl Engine {
                 self.apply().await;
             }
         }
-        if let Some((result, reply)) = action {
-            let changed = Outcome {
-                changed: true,
-                ..Outcome::default()
-            };
-            let _ = reply.send(
-                result
-                    .map(|()| changed)
-                    .map_err(|e| CommandError::Tailscale(e.to_string())),
-            );
+        if let Some(Finished {
+            result,
+            outcome,
+            note,
+            reply,
+        }) = action
+        {
+            if result.is_ok() {
+                self.record(note);
+            }
+            let failed = |error: TsError| CommandError::Tailscale(error.to_string());
+            let _ = reply.send(result.map(|()| outcome).map_err(failed));
         }
     }
 }

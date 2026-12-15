@@ -146,6 +146,40 @@ impl RuleSet {
         Ok(())
     }
 
+    /// The list as it would be with these rules instead. A rule that stays
+    /// keeps its id, and so what is known about it.
+    ///
+    /// # Errors
+    /// One of the targets is forbidden or repeated. It comes with the error.
+    pub fn replaced(
+        &self,
+        rules: Vec<(Target, VpnId, bool)>,
+        net: &LocalNet,
+    ) -> Result<(Self, Vec<Warning>), (Target, RuleError)> {
+        let mut new = Self {
+            rules: Vec::new(),
+            last_id: self.last_id,
+        };
+        let mut all_warnings = Vec::new();
+        for (target, vpn, enabled) in rules {
+            let added = new.add(target.clone(), vpn.clone(), net);
+            let (id, warnings) = added.map_err(|error| (target.clone(), error))?;
+            all_warnings.extend(warnings);
+            let kept = self
+                .rules
+                .iter()
+                .find(|r| r.target == target && r.vpn == vpn);
+            if let Some(rule) = new.rules.iter_mut().find(|rule| rule.id == id) {
+                rule.id = kept.map_or(id, |kept| kept.id);
+                rule.enabled = enabled;
+            }
+        }
+        if new.rules == self.rules {
+            new.last_id = self.last_id;
+        }
+        Ok((new, all_warnings))
+    }
+
     /// Takes a rule out, with the position [`RuleSet::restore`] needs.
     pub fn remove(&mut self, id: RuleId) -> Option<(usize, Rule)> {
         let index = self.rules.iter().position(|r| r.id == id)?;
@@ -345,6 +379,37 @@ mod tests {
         assert_ne!(new, last);
         set.restore(index, rule);
         assert_eq!(targets(&set), ["a.example.com", "b.example.com"]);
+    }
+
+    #[test]
+    fn replacing_keeps_the_ids_of_rules_that_stay() {
+        let mut set = RuleSet::default();
+        let net = LocalNet::default();
+        for t in ["a.example.com", "b.example.com"] {
+            add(&mut set, t, &net).unwrap();
+        }
+        let of = |list: &[(&str, bool)]| {
+            list.iter()
+                .map(|(t, on)| (t.parse().unwrap(), vpn(), *on))
+                .collect::<Vec<_>>()
+        };
+        let same = set.replaced(
+            of(&[("a.example.com", true), ("b.example.com", true)]),
+            &net,
+        );
+        assert_eq!(same.unwrap().0, set);
+        let list = of(&[("c.example.com", true), ("b.example.com", false)]);
+        let (new, _) = set.replaced(list, &net).unwrap();
+        assert_eq!(targets(&new), ["c.example.com", "b.example.com"]);
+        let ids: Vec<u64> = new.iter().map(|rule| rule.id.0).collect();
+        assert_eq!(ids[1], 2);
+        assert!(ids[0] > 2);
+        assert!(!new.iter().nth(1).unwrap().enabled);
+        let list = of(&[("a.example.com", true), ("a.example.com", true)]);
+        assert!(matches!(
+            set.replaced(list, &net),
+            Err((_, RuleError::Duplicate(_)))
+        ));
     }
 
     #[test]

@@ -68,3 +68,12 @@ pub(crate) fn addresses(reply: &Message) -> Vec<(IpAddr, Duration)> {
         .filter_map(|r| Some((r.data.ip_addr()?, Duration::from_secs(r.ttl.into()))))
         .collect()
 }
+
+/// A query for the IPv4 addresses of a name.
+pub(crate) fn address_query(name: &DomainName) -> Option<Vec<u8>> {
+    let mut message = Message::query();
+    message.metadata.recursion_desired = true;
+    let name = format!("{name}.").parse().ok()?;
+    message.add_query(hickory_proto::op::Query::query(name, RecordType::A));
+    message.to_vec().ok()
+}

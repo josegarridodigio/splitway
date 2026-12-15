@@ -1,5 +1,7 @@
 //! The daemon: keeps the system's routes in step with the user's rules.
 
+mod check;
+mod cleanup;
 mod commands;
 mod engine;
 mod health;
@@ -17,12 +19,14 @@ use std::{fmt, net::IpAddr, path::PathBuf, sync::Arc};
 use async_trait::async_trait;
 use ipnet::IpNet;
 use serde::Serialize;
+use splitway_api::{Activity, Origin};
 use splitway_core::{Config, DomainName, RuleId, VpnConfig, VpnId, Warning};
 use splitway_dns::Upstream;
 use splitway_nm::Network;
 use splitway_tailscale::{Tailscale, TsError, TsProfileId, TsStatus};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
+pub use cleanup::{CleanupError, cleanup, remove_dns};
 pub use kernel::{Kernel, Netlink};
 pub use policy::DaemonPolicy;
 
@@ -42,6 +46,23 @@ pub enum Command {
     SetNotifications(bool),
     SetTailscaleOn(bool),
     SwitchTailscale(TsProfileId),
+    /// Replaces rules, VPN settings and notifications in one step.
+    ApplyConfig {
+        rules: Vec<(String, VpnId, bool)>,
+        vpns: Vec<(VpnId, VpnConfig)>,
+        notifications: bool,
+    },
+}
+
+/// A command and how to treat it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Request {
+    pub command: Command,
+    pub origin: Origin,
+    /// Only say what would happen.
+    pub dry_run: bool,
+    /// The user knows it can cut connectivity.
+    pub confirmed: bool,
 }
 
 /// What a command did.
@@ -51,6 +72,10 @@ pub struct Outcome {
     pub changed: bool,
     pub rule: Option<RuleId>,
     pub warnings: Vec<Warning>,
+    /// True when nothing was done because it was only a rehearsal.
+    pub dry_run: bool,
+    /// How it can cut connectivity, if it can.
+    pub risk: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -77,6 +102,9 @@ pub enum CommandError {
     TailscaleReadOnly,
     #[error("there is no such Tailscale profile")]
     UnknownProfile,
+    /// Holds the risk.
+    #[error("this needs confirmation: {0}")]
+    NeedsConfirmation(String),
     #[error("the daemon is stopping")]
     Stopped,
 }
@@ -139,7 +167,11 @@ pub struct Snapshot {
     pub rules: Vec<RuleView>,
     /// Absent when Tailscale is not installed.
     pub tailscale: Option<TsStatus>,
+    /// The interface unlisted traffic leaves through.
+    pub direct_interface: Option<String>,
     pub notifications: bool,
+    /// Whether a removed rule can be brought back.
+    pub can_undo: bool,
 }
 
 /// Something worth interrupting the user for. Holds the VPN's name.
@@ -158,6 +190,9 @@ pub trait Resolver: Send + Sync {
 
     /// Resolves a listed name again. What it finds arrives through the policy.
     async fn refresh(&self, name: &DomainName);
+
+    /// The addresses of a name, resolved as any program would see it.
+    async fn lookup(&self, name: &DomainName) -> Vec<IpAddr>;
 }
 
 /// The parts of the system the daemon works with.
@@ -187,7 +222,8 @@ type Reply = oneshot::Sender<Result<Outcome, CommandError>>;
 /// What the engine receives from outside.
 #[derive(Debug)]
 enum Input {
-    Command(Command, Reply),
+    Request(Request, Reply),
+    History(oneshot::Sender<Vec<Activity>>),
     Learned(
         RuleId,
         Vec<(IpAddr, std::time::Duration)>,
@@ -204,18 +240,26 @@ enum Input {
         turn: u64,
         status: Result<TsStatus, TsError>,
         /// The action that was carried out first, and who is waiting for it.
-        action: Option<(Result<(), TsError>, Reply)>,
+        action: Option<tailscale::Finished>,
     },
     Shutdown(oneshot::Sender<()>),
 }
 
 /// A running daemon.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Handle {
     input: mpsc::Sender<Input>,
     snapshot: watch::Receiver<Snapshot>,
     notices: broadcast::Sender<Notice>,
     policy: DaemonPolicy,
+    resolver: Arc<dyn Resolver>,
+    kernel: Arc<dyn Kernel>,
+}
+
+impl fmt::Debug for Handle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Handle").finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -234,7 +278,11 @@ impl Daemon {
         let (notices, _) = broadcast::channel(16);
         let policy = DaemonPolicy::new(&input);
         let resolver = resolver(policy.clone());
-        let outside = engine::Outside { system, resolver };
+        let kernel = system.kernel.clone();
+        let outside = engine::Outside {
+            system,
+            resolver: resolver.clone(),
+        };
         let outputs = engine::Outputs {
             input: input.downgrade(),
             publish,
@@ -247,20 +295,43 @@ impl Daemon {
             snapshot,
             notices,
             policy,
+            resolver,
+            kernel,
         }
     }
 }
 
 impl Handle {
-    /// Applies a change. The snapshot already shows it when this returns.
+    /// Applies a change without asking for confirmation. The snapshot already shows it when this returns.
     ///
     /// # Errors
     /// The change is not valid or could not be made. Nothing changed then.
     pub async fn send(&self, command: Command) -> Result<Outcome, CommandError> {
+        let request = Request {
+            command,
+            origin: Origin::Other,
+            dry_run: false,
+            confirmed: true,
+        };
+        self.request(request).await
+    }
+
+    /// Asks for a change on behalf of someone.
+    ///
+    /// # Errors
+    /// The change is not valid, was not confirmed or could not be made.
+    pub async fn request(&self, request: Request) -> Result<Outcome, CommandError> {
         let (reply, answer) = oneshot::channel();
-        let sent = self.input.send(Input::Command(command, reply)).await;
+        let sent = self.input.send(Input::Request(request, reply)).await;
         sent.map_err(|_| CommandError::Stopped)?;
         answer.await.map_err(|_| CommandError::Stopped)?
+    }
+
+    /// The latest changes, the newest first.
+    pub async fn history(&self) -> Vec<Activity> {
+        let (reply, answer) = oneshot::channel();
+        let _ = self.input.send(Input::History(reply)).await;
+        answer.await.unwrap_or_default()
     }
 
     pub fn snapshot(&self) -> watch::Receiver<Snapshot> {

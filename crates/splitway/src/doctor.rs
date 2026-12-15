@@ -1,0 +1,233 @@
+//! Finding out what is wrong with an installation.
+//!
+//! The report is meant to be pasted in public, so it never holds names,
+//! addresses, domains or paths of the user.
+
+use std::{collections::HashMap, fs::OpenOptions, path::Path, process::Stdio, time::Duration};
+
+use splitway_api::{API, Client, DoctorCheck, DoctorReport};
+use splitway_core::Config;
+use splitway_tailscale::{Tailscale, TailscaleCli, TsError};
+use tokio::{process::Command, time::timeout};
+use zbus::{Connection, OwnedVariant};
+
+use crate::{daemon::Paths, paths::base};
+
+const EXTENSION: &str = "splitway@josegarridodigio.github.io";
+const NM: &str = "org.freedesktop.NetworkManager";
+const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+
+/// Looks at everything Splitway depends on. Changes nothing.
+pub async fn examine() -> DoctorReport {
+    let system = Connection::system().await;
+    let checks = vec![
+        network_manager(system.as_ref().ok()).await,
+        permission(system.as_ref().ok()).await,
+        resolver(),
+        tun(),
+        configuration(),
+        service().await,
+        daemon().await,
+        extension().await,
+        tailscale().await,
+    ];
+    DoctorReport {
+        api: API,
+        healthy: checks.iter().all(|check| check.ok),
+        checks,
+    }
+}
+
+fn check(name: &str, ok: bool, detail: impl Into<String>) -> DoctorCheck {
+    DoctorCheck {
+        name: name.to_owned(),
+        ok,
+        detail: detail.into(),
+    }
+}
+
+async fn network_manager(system: Option<&Connection>) -> DoctorCheck {
+    let version = async {
+        let get = system?.call_method(
+            Some(NM),
+            NM_PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(NM, "Version"),
+        );
+        let reply = get.await.ok()?;
+        String::try_from(reply.body().deserialize::<OwnedVariant>().ok()?).ok()
+    };
+    match version.await {
+        Some(version) => {
+            // 1.42 introduced `dns-data`, which the DNS device is made with.
+            let mut parts = version
+                .split('.')
+                .map(|part| part.parse::<u32>().unwrap_or(0));
+            let recent = (parts.next(), parts.next()) >= (Some(1), Some(42));
+            check(
+                "networkmanager",
+                recent,
+                format!("version {version}, 1.42 or newer is needed"),
+            )
+        }
+        None => check("networkmanager", false, "it is not running"),
+    }
+}
+
+async fn permission(system: Option<&Connection>) -> DoctorCheck {
+    let needed = ["network-control", "settings.modify.own"];
+    let granted = async {
+        let reply = system?.call_method(Some(NM), NM_PATH, Some(NM), "GetPermissions", &());
+        let all: HashMap<String, String> = reply.await.ok()?.body().deserialize().ok()?;
+        Some(
+            needed
+                .iter()
+                .all(|name| all.get(&format!("{NM}.{name}")).is_some_and(|v| v == "yes")),
+        )
+    };
+    let ok = granted.await == Some(true);
+    let detail = if ok {
+        "this user may change the network without a password"
+    } else {
+        "this user may not change the network without a password"
+    };
+    check("permission", ok, detail)
+}
+
+fn resolver() -> DoctorCheck {
+    let target = std::fs::canonicalize("/etc/resolv.conf");
+    let ok = target.is_ok_and(|path| path == Path::new("/run/systemd/resolve/stub-resolv.conf"));
+    let detail = if ok {
+        "systemd-resolved is in charge"
+    } else {
+        "systemd-resolved is not in charge"
+    };
+    check("dns", ok, detail)
+}
+
+fn tun() -> DoctorCheck {
+    let ok = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/net/tun")
+        .is_ok();
+    check(
+        "tun",
+        ok,
+        if ok {
+            "available"
+        } else {
+            "/dev/net/tun cannot be opened"
+        },
+    )
+}
+
+fn configuration() -> DoctorCheck {
+    match Paths::of_user().map(|paths| Config::load(&paths.config)) {
+        Ok(Ok(config)) => {
+            let managed = config.vpns.values().filter(|vpn| vpn.managed).count();
+            let detail = format!(
+                "{} rules, {managed} managed VPNs",
+                config.rules.iter().count()
+            );
+            check("configuration", true, detail)
+        }
+        // The error can quote the file, so only its existence is told.
+        _ => check(
+            "configuration",
+            false,
+            "it is not valid: see `journalctl --user -u splitway`",
+        ),
+    }
+}
+
+async fn output(program: &str, arguments: &[&str]) -> Option<String> {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let output = timeout(Duration::from_secs(5), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+async fn service() -> DoctorCheck {
+    let state = output("systemctl", &["--user", "is-active", "splitway.service"]).await;
+    let enabled = output("systemctl", &["--user", "is-enabled", "splitway.service"]).await;
+    let (state, enabled) = (state.unwrap_or_default(), enabled.unwrap_or_default());
+    let detail = format!(
+        "{}, {}",
+        word(&state, "unknown"),
+        word(&enabled, "not installed")
+    );
+    check("service", state == "active", detail)
+}
+
+async fn daemon() -> DoctorCheck {
+    let status = match Client::connect().await {
+        Ok(client) => client.status().await,
+        Err(error) => Err(error),
+    };
+    match status {
+        Ok(status) => {
+            let broken = status
+                .rules
+                .iter()
+                .filter(|r| r.state == splitway_api::RuleState::Error);
+            let broken = broken.count();
+            check(
+                "daemon",
+                broken == 0,
+                format!("it answers, {broken} rules in error"),
+            )
+        }
+        Err(_) => check("daemon", false, "it does not answer"),
+    }
+}
+
+async fn extension() -> DoctorCheck {
+    let installed = base("XDG_DATA_HOME", ".local/share")
+        .is_ok_and(|data| data.join("gnome-shell/extensions").join(EXTENSION).is_dir());
+    if !installed {
+        return check("extension", false, "not installed");
+    }
+    let list = output("gnome-extensions", &["list", "--enabled"])
+        .await
+        .unwrap_or_default();
+    let enabled = list.lines().any(|line| line == EXTENSION);
+    let detail = if enabled {
+        "enabled"
+    } else {
+        "installed but not enabled"
+    };
+    check("extension", enabled, detail)
+}
+
+async fn tailscale() -> DoctorCheck {
+    match TailscaleCli::default().status().await {
+        Ok(status) => {
+            let detail = format!("{:?}, {} profiles", status.state, status.profiles.len());
+            let known = status.can_switch;
+            check(
+                "tailscale",
+                known,
+                if known {
+                    detail
+                } else {
+                    format!("{detail}, unknown format")
+                },
+            )
+        }
+        Err(TsError::NotInstalled) => check("tailscale", true, "not installed"),
+        Err(error) => check("tailscale", false, error.to_string()),
+    }
+}
+
+fn word<'a>(text: &'a str, otherwise: &'a str) -> &'a str {
+    if text.is_empty() { otherwise } else { text }
+}

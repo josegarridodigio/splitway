@@ -1,0 +1,20 @@
+[Unit]
+Description=Splitway split-tunnel router
+Documentation=https://github.com/josegarridodigio/splitway
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=io.github.josegarridodigio.Splitway1
+ExecStart=%h/.local/bin/splitway daemon
+# Also after a crash: otherwise listed names would wait for an answer that never comes.
+ExecStopPost=%h/.local/bin/splitway cleanup --dns-only
+Restart=on-failure
+RestartSec=2
+# 78: the configuration is not valid, and only the user can fix it.
+RestartPreventExitStatus=78
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target
