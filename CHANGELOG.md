@@ -6,12 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- New releases are announced through Shipcast (`.github/launch.yml`), with every
-  piece waiting for approval.
-
 ### Changed
 
 ### Fixed
+
+## [0.1.2] - 2026-12-15
+
+### Added
+
+- New releases are announced through Shipcast (`.github/launch.yml`), with every
+  piece waiting for approval.
 
 ## [0.1.1] - 2026-12-15
 
@@ -60,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Installer and uninstaller that work under the home directory and need no
   password.
 
-[Unreleased]: https://github.com/josegarridodigio/splitway/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/josegarridodigio/splitway/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/josegarridodigio/splitway/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/josegarridodigio/splitway/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/josegarridodigio/splitway/releases/tag/v0.1.0

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -14,12 +14,12 @@ categories = ["network-programming", "command-line-utilities"]
 
 [workspace.dependencies]
 # Internal crates
-splitway-api = { path = "crates/splitway-api", version = "0.1.1" }
-splitway-core = { path = "crates/splitway-core", version = "0.1.1" }
-splitway-dns = { path = "crates/splitway-dns", version = "0.1.1" }
-splitway-mcp = { path = "crates/splitway-mcp", version = "0.1.1" }
-splitway-nm = { path = "crates/splitway-nm", version = "0.1.1" }
-splitway-tailscale = { path = "crates/splitway-tailscale", version = "0.1.1" }
+splitway-api = { path = "crates/splitway-api", version = "0.1.2" }
+splitway-core = { path = "crates/splitway-core", version = "0.1.2" }
+splitway-dns = { path = "crates/splitway-dns", version = "0.1.2" }
+splitway-mcp = { path = "crates/splitway-mcp", version = "0.1.2" }
+splitway-nm = { path = "crates/splitway-nm", version = "0.1.2" }
+splitway-tailscale = { path = "crates/splitway-tailscale", version = "0.1.2" }
 
 # External crates
 async-trait = "0.1"
