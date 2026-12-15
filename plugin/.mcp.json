@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "splitway": {
+      "command": "splitway",
+      "args": ["mcp"]
+    }
+  }
+}

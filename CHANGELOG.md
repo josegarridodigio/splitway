@@ -12,3 +12,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reconnection by itself.
 - Tailscale beside it: state, several profiles, and rules it would take first.
 - `splitway` command with JSON output, rehearsals and stable exit codes.
+- MCP server and agent plugin, with the same checks and answers as the command
+  line.

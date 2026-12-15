@@ -17,6 +17,7 @@ categories = ["network-programming", "command-line-utilities"]
 splitway-api = { path = "crates/splitway-api", version = "0.1.0" }
 splitway-core = { path = "crates/splitway-core", version = "0.1.0" }
 splitway-dns = { path = "crates/splitway-dns", version = "0.1.0" }
+splitway-mcp = { path = "crates/splitway-mcp", version = "0.1.0" }
 splitway-nm = { path = "crates/splitway-nm", version = "0.1.0" }
 splitway-tailscale = { path = "crates/splitway-tailscale", version = "0.1.0" }
 
@@ -33,6 +34,7 @@ netlink-packet-sock-diag = "0.5"
 netlink-sys = "0.9"
 nix = { version = "0.31", features = ["net", "user"] }
 rand = "0.10"
+rmcp = { version = "3.14", default-features = false, features = ["server", "macros", "transport-io", "schemars"] }
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

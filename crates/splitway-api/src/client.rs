@@ -4,6 +4,7 @@ use std::{collections::HashMap, time::Duration};
 
 use futures_util::{Stream, StreamExt};
 use serde::{Serialize, de::DeserializeOwned};
+use splitway_core::Target;
 use zbus::{Connection, DynamicType, MatchRule, MessageStream, Variant, message};
 
 use crate::{
@@ -140,6 +141,68 @@ impl Client {
                 self.call("ApplyConfig", &(document, o)).await
             }
         }
+    }
+
+    /// Finds a rule by its target, however it is written, or by its id.
+    ///
+    /// # Errors
+    /// There is no such rule, or the daemon is not running.
+    pub async fn find_rule(&self, text: &str) -> Result<u64, ApiError> {
+        let status = self.status().await?;
+        let target = text.parse::<Target>().map(|target| target.to_string()).ok();
+        let mut rules = status.rules.iter();
+        let found = rules.find(|r| Some(&r.target) == target.as_ref() || r.id.to_string() == text);
+        let missing =
+            || ApiError::new(ErrorCode::UnknownRule, format!("there is no rule {text:?}"));
+        found.map(|rule| rule.id).ok_or_else(missing)
+    }
+
+    /// The change that sets only the given preferences of a VPN.
+    ///
+    /// # Errors
+    /// There is no such VPN, or the daemon is not running.
+    pub async fn configure_vpn(
+        &self,
+        vpn: String,
+        managed: Option<bool>,
+        connect_at_login: Option<bool>,
+        reconnect: Option<bool>,
+    ) -> Result<Call, ApiError> {
+        let status = self.status().await?;
+        let by_id = status.vpns.iter().find(|v| v.id == vpn);
+        let now = by_id.or_else(|| {
+            status
+                .vpns
+                .iter()
+                .find(|v| v.name.eq_ignore_ascii_case(&vpn))
+        });
+        let missing = || ApiError::new(ErrorCode::UnknownVpn, format!("there is no VPN {vpn:?}"));
+        let now = now.ok_or_else(missing)?;
+        Ok(Call::SetVpnConfig {
+            managed: managed.unwrap_or(now.managed),
+            connect_at_login: connect_at_login.unwrap_or(now.connect_at_login),
+            reconnect: reconnect.unwrap_or(now.reconnect),
+            vpn,
+        })
+    }
+
+    /// The change to a Tailscale profile given by its id or its label. The
+    /// daemon refuses it if there is none.
+    ///
+    /// # Errors
+    /// The daemon is not running.
+    pub async fn switch_to(&self, profile: String) -> Result<Call, ApiError> {
+        let profiles = self
+            .status()
+            .await?
+            .tailscale
+            .map_or_default(|t| t.profiles);
+        let found = profiles
+            .into_iter()
+            .find(|p| p.id == profile || p.label == profile);
+        Ok(Call::SwitchTailscale(
+            found.map_or(profile, |found| found.id),
+        ))
     }
 
     /// Every new state of the daemon, as it happens.

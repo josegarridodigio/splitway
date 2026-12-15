@@ -1,0 +1,23 @@
+[package]
+name = "splitway-mcp"
+description = "MCP server for Splitway: lets an AI agent manage it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+futures-util.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+splitway-api.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

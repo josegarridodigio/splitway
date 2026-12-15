@@ -81,6 +81,8 @@ enum Command {
         #[arg(long)]
         dns_only: bool,
     },
+    /// Serve AI agents over standard input and output, with the Model Context Protocol.
+    Mcp,
     /// Run the daemon in the foreground. The systemd service does this.
     Daemon,
 }
@@ -184,6 +186,16 @@ pub async fn run(cli: Cli) -> ExitCode {
     if matches!(cli.command, Command::Daemon) {
         return service::run().await;
     }
+    if matches!(cli.command, Command::Mcp) {
+        let served = splitway_mcp::serve(|| Box::pin(doctor::examine())).await;
+        return served.map_or_else(
+            |error| {
+                eprintln!("splitway: {error}");
+                ExitCode::FAILURE
+            },
+            |()| ExitCode::SUCCESS,
+        );
+    }
     let json = cli.json;
     let (output, code) = match execute(cli).await {
         Ok((output, code)) => (output, code),
@@ -281,12 +293,14 @@ async fn talk(client: &Client, command: Command, options: Options) -> Result<Out
             target,
             vpn: which.vpn,
         },
-        Command::Rule(RuleCommand::Remove { rule }) => Call::RemoveRule(find(client, &rule).await?),
+        Command::Rule(RuleCommand::Remove { rule }) => {
+            Call::RemoveRule(client.find_rule(&rule).await?)
+        }
         Command::Rule(RuleCommand::Enable { rule }) => {
-            Call::SetRuleEnabled(find(client, &rule).await?, true)
+            Call::SetRuleEnabled(client.find_rule(&rule).await?, true)
         }
         Command::Rule(RuleCommand::Disable { rule }) => {
-            Call::SetRuleEnabled(find(client, &rule).await?, false)
+            Call::SetRuleEnabled(client.find_rule(&rule).await?, false)
         }
         Command::Rule(RuleCommand::Undo) => Call::UndoRemove,
         Command::Vpn(VpnCommand::On { vpn }) => Call::SetVpnOn(vpn, true),
@@ -297,33 +311,21 @@ async fn talk(client: &Client, command: Command, options: Options) -> Result<Out
             connect_at_login,
             reconnect,
         }) => {
-            let status = client.status().await?;
-            let now = status
-                .vpns
-                .iter()
-                .find(|v| v.id == vpn || v.name.eq_ignore_ascii_case(&vpn));
-            let missing =
-                || ApiError::new(ErrorCode::UnknownVpn, format!("there is no VPN {vpn:?}"));
-            let now = now.ok_or_else(missing)?;
-            Call::SetVpnConfig {
-                managed: managed.unwrap_or(now.managed),
-                connect_at_login: connect_at_login.unwrap_or(now.connect_at_login),
-                reconnect: reconnect.unwrap_or(now.reconnect),
-                vpn,
-            }
+            client
+                .configure_vpn(vpn, managed, connect_at_login, reconnect)
+                .await?
         }
         Command::Notifications { state } => Call::SetNotifications(state),
         Command::Tailscale(TailscaleCommand::Up) => Call::SetTailscaleOn(true),
         Command::Tailscale(TailscaleCommand::Down) => Call::SetTailscaleOn(false),
         Command::Tailscale(TailscaleCommand::Switch { profile }) => {
-            let status = client.status().await?;
-            let profiles = status.tailscale.map_or_default(|t| t.profiles);
-            let found = profiles
-                .into_iter()
-                .find(|p| p.id == profile || p.label == profile);
-            Call::SwitchTailscale(found.map_or(profile, |found| found.id))
+            client.switch_to(profile).await?
         }
-        Command::Doctor | Command::Schema | Command::Cleanup { .. } | Command::Daemon => {
+        Command::Doctor
+        | Command::Schema
+        | Command::Cleanup { .. }
+        | Command::Daemon
+        | Command::Mcp => {
             return Err(ApiError::new(
                 ErrorCode::Internal,
                 "this command needs no daemon",
@@ -332,21 +334,6 @@ async fn talk(client: &Client, command: Command, options: Options) -> Result<Out
     };
     let change = client.change(call, options).await?;
     Output::new(&change, change_text(&change))
-}
-
-/// Finds a rule by its target, however it is written, or by its id.
-async fn find(client: &Client, text: &str) -> Result<u64, ApiError> {
-    let status = client.status().await?;
-    let written = text
-        .parse::<splitway_core::Target>()
-        .map(|target| target.to_string())
-        .ok();
-    let found = status
-        .rules
-        .iter()
-        .find(|rule| Some(&rule.target) == written.as_ref() || rule.id.to_string() == text);
-    let missing = || ApiError::new(ErrorCode::UnknownRule, format!("there is no rule {text:?}"));
-    found.map(|rule| rule.id).ok_or_else(missing)
 }
 
 fn read_document(file: &PathBuf) -> Result<splitway_api::ConfigDocument, ApiError> {

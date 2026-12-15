@@ -1,0 +1,10 @@
+{
+  "name": "splitway",
+  "description": "Manage Splitway, the split-tunnel router for GNOME: registers its MCP server and ships a skill that teaches agents to choose what goes through a VPN without cutting the user off",
+  "version": "0.1.0",
+  "author": {
+    "name": "Jose Antonio Garrido"
+  },
+  "repository": "https://github.com/josegarridodigio/splitway",
+  "license": "MIT"
+}

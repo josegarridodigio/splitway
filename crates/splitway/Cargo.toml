@@ -25,6 +25,7 @@ serde_json.workspace = true
 splitway-api.workspace = true
 splitway-core.workspace = true
 splitway-dns.workspace = true
+splitway-mcp.workspace = true
 splitway-nm.workspace = true
 splitway-tailscale.workspace = true
 tempfile.workspace = true

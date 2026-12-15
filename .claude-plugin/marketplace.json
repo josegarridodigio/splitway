@@ -1,0 +1,14 @@
+{
+  "name": "splitway",
+  "description": "Splitway: listed destinations use a VPN, everything else goes out directly",
+  "owner": {
+    "name": "Jose Antonio Garrido"
+  },
+  "plugins": [
+    {
+      "name": "splitway",
+      "source": "./plugin",
+      "description": "The Splitway MCP server and a skill that teaches agents to manage VPN routing safely"
+    }
+  ]
+}
