@@ -46,6 +46,8 @@ directly.
 - Direct fallback plus notification when the VPN is down.
 - Tailscale: coexistence and control in v1. Several profiles must be supported.
 - An agent must be able to manage the whole configuration.
+- Professional quality over speed of development: no patches and no shortcuts.
+  A requirement is never lowered to save work.
 - No password at any time. This rules out a root service and system packages.
 
 ## Approaches considered
@@ -113,7 +115,8 @@ Cargo workspace, mirroring Sluice:
   from a domain counts as a /32. Only equal prefixes for different VPNs are a
   conflict: the earlier rule wins and the other is marked.
 - When the winning rule's VPN is down, the destination goes out directly. It
-  never moves to another rule's VPN.
+  never moves to another rule's VPN: if a healthy VPN carries a wider range that
+  covers it, that range is split into the prefixes that leave it out.
 - Rejected: default routes, loopback, multicast, and ranges containing the
   local gateway or a VPN server. A domain that resolves to one of those gets no
   route and shows a warning. Overlap with a local subnet warns.

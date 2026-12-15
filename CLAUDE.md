@@ -3,6 +3,9 @@
 - Everything is in English: code, comments, commits, docs. The only exception
   is `extension/po/es.po`.
 - Read the spec in `docs/superpowers/specs/` before starting a task.
+- Professional quality comes before speed. No patches and no shortcuts: fix the
+  cause, and never lower a requirement of the spec to save work. If one cannot
+  be met, stop and ask.
 - Nothing may ask for an administrator password, at install or at run time.
 - Never read, store or log VPN secrets.
 - Never commit personal or environment data: no home paths, user, host, client
