@@ -1,0 +1,9 @@
+#!/bin/sh
+# The full test suite.
+# Without sluice in PATH the gates run directly.
+set -e
+if command -v sluice >/dev/null 2>&1; then
+    sluice run --hook pre-push test
+else
+    cargo test --workspace
+fi

@@ -1,0 +1,11 @@
+# Build output
+/target/
+
+# Local agent state
+/.superpowers/
+/.claude/
+
+# Extension tooling
+node_modules/
+*.gschema.compiled
+*.mo

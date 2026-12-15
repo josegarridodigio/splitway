@@ -1,0 +1,11 @@
+#!/bin/sh
+# Formatting and lints.
+# Without sluice in PATH the gates run directly.
+set -e
+if command -v sluice >/dev/null 2>&1; then
+    sluice run --hook pre-commit fmt
+    sluice run --hook pre-commit clippy
+else
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+fi

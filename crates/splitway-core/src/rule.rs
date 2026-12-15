@@ -1,0 +1,272 @@
+//! The ordered list of rules and the checks a new rule must pass.
+
+use std::net::IpAddr;
+
+use ipnet::IpNet;
+use serde::{Deserialize, Serialize};
+
+use crate::Target;
+
+/// The UUID of a NetworkManager VPN profile.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct VpnId(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct RuleId(pub u64);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub id: RuleId,
+    pub target: Target,
+    pub vpn: VpnId,
+    pub enabled: bool,
+}
+
+/// The local addressing a rule must not break.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalNet {
+    pub gateways: Vec<IpAddr>,
+    pub vpn_servers: Vec<IpAddr>,
+    pub subnets: Vec<IpNet>,
+}
+
+/// Something worth telling the user about a rule that was accepted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Warning {
+    OverlapsLocalSubnet(IpNet),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RuleError {
+    #[error("invalid target: {0}")]
+    Invalid(String),
+    #[error("this target cannot be routed: {0}")]
+    Forbidden(&'static str),
+    #[error("this target is already in the list")]
+    Duplicate(RuleId),
+}
+
+/// Rules in the order the user gave them. Order breaks ties between rules.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RuleSet {
+    rules: Vec<Rule>,
+    /// Highest id ever given out, so an undone removal never clashes.
+    last_id: u64,
+}
+
+impl RuleSet {
+    /// Appends a rule.
+    ///
+    /// # Errors
+    /// The target is forbidden or already listed.
+    pub fn add(
+        &mut self,
+        target: Target,
+        vpn: VpnId,
+        net: &LocalNet,
+    ) -> Result<(RuleId, Vec<Warning>), RuleError> {
+        if let Some(existing) = self.rules.iter().find(|r| r.target == target) {
+            return Err(RuleError::Duplicate(existing.id));
+        }
+        let mut warnings = Vec::new();
+        if let Target::Net(range) = &target {
+            if let Some(reason) = forbidden(range, net) {
+                return Err(RuleError::Forbidden(reason));
+            }
+            warnings.extend(
+                net.subnets
+                    .iter()
+                    .filter(|subnet| overlaps(subnet, range))
+                    .map(|subnet| Warning::OverlapsLocalSubnet(*subnet)),
+            );
+        }
+        self.last_id += 1;
+        let id = RuleId(self.last_id);
+        self.rules.push(Rule {
+            id,
+            target,
+            vpn,
+            enabled: true,
+        });
+        Ok((id, warnings))
+    }
+
+    /// Takes a rule out, with the position [`RuleSet::restore`] needs.
+    pub fn remove(&mut self, id: RuleId) -> Option<(usize, Rule)> {
+        let index = self.rules.iter().position(|r| r.id == id)?;
+        Some((index, self.rules.remove(index)))
+    }
+
+    /// Puts a removed rule back where it was.
+    pub fn restore(&mut self, index: usize, rule: Rule) {
+        self.last_id = self.last_id.max(rule.id.0);
+        self.rules.insert(index.min(self.rules.len()), rule);
+    }
+
+    /// Returns whether the rule exists.
+    pub fn set_enabled(&mut self, id: RuleId, enabled: bool) -> bool {
+        let rule = self.rules.iter_mut().find(|r| r.id == id);
+        rule.map(|r| r.enabled = enabled).is_some()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Rule> {
+        self.rules.iter()
+    }
+}
+
+fn overlaps(a: &IpNet, b: &IpNet) -> bool {
+    a.contains(b) || b.contains(a)
+}
+
+/// Why a range must never be routed through a VPN, if it must not.
+pub(crate) fn forbidden(range: &IpNet, net: &LocalNet) -> Option<&'static str> {
+    const RESERVED: [(&str, &str); 9] = [
+        ("0.0.0.0/8", "it is not a destination"),
+        ("127.0.0.0/8", "it is this computer"),
+        ("169.254.0.0/16", "it is a link-local range"),
+        ("224.0.0.0/4", "it is a multicast range"),
+        ("255.255.255.255/32", "it is the broadcast address"),
+        ("::/128", "it is not a destination"),
+        ("::1/128", "it is this computer"),
+        ("fe80::/10", "it is a link-local range"),
+        ("ff00::/8", "it is a multicast range"),
+    ];
+    if range.prefix_len() == 0 {
+        return Some("it is the whole internet");
+    }
+    let reserved = RESERVED.iter().find(|(reserved, _)| {
+        reserved
+            .parse()
+            .is_ok_and(|reserved: IpNet| overlaps(&reserved, range))
+    });
+    if let Some((_, reason)) = reserved {
+        return Some(reason);
+    }
+    if net.gateways.iter().any(|ip| range.contains(ip)) {
+        return Some("it contains your router");
+    }
+    if net.vpn_servers.iter().any(|ip| range.contains(ip)) {
+        return Some("it contains the VPN server");
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vpn() -> VpnId {
+        VpnId("office".into())
+    }
+
+    fn add(
+        set: &mut RuleSet,
+        target: &str,
+        net: &LocalNet,
+    ) -> Result<(RuleId, Vec<Warning>), RuleError> {
+        set.add(target.parse()?, vpn(), net)
+    }
+
+    fn targets(set: &RuleSet) -> Vec<String> {
+        set.iter().map(|r| r.target.to_string()).collect()
+    }
+
+    #[test]
+    fn forbids_dangerous_ranges() {
+        let net = LocalNet {
+            gateways: vec!["192.0.2.1".parse().unwrap()],
+            vpn_servers: vec!["203.0.113.9".parse().unwrap()],
+            subnets: vec![],
+        };
+        for target in [
+            "0.0.0.0/0",
+            "::/0",
+            "0.0.0.0/1",
+            "127.0.0.1",
+            "126.0.0.0/7",
+            "::1",
+            "224.0.0.1",
+            "ff02::1",
+            "0.0.0.0",
+            "255.255.255.255",
+            "169.254.1.1",
+            "fe80::1",
+            "192.0.2.1",
+            "192.0.2.0/24",
+            "203.0.113.0/24",
+        ] {
+            let result = add(&mut RuleSet::default(), target, &net);
+            assert!(
+                matches!(result, Err(RuleError::Forbidden(_))),
+                "{target} gave {result:?}"
+            );
+        }
+        assert!(add(&mut RuleSet::default(), "192.0.2.2", &net).is_ok());
+    }
+
+    #[test]
+    fn warns_on_lan_overlap() {
+        let subnet: IpNet = "198.51.100.0/24".parse().unwrap();
+        let net = LocalNet {
+            subnets: vec![subnet],
+            ..LocalNet::default()
+        };
+        let (_, warnings) = add(&mut RuleSet::default(), "198.51.100.7", &net).unwrap();
+        assert_eq!(warnings, [Warning::OverlapsLocalSubnet(subnet)]);
+        let (_, warnings) = add(&mut RuleSet::default(), "203.0.113.7", &net).unwrap();
+        assert_eq!(warnings, []);
+    }
+
+    #[test]
+    fn duplicate_is_reported_once() {
+        let mut set = RuleSet::default();
+        let net = LocalNet::default();
+        let (id, _) = add(&mut set, "build.example.com", &net).unwrap();
+        assert_eq!(
+            add(&mut set, "https://BUILD.example.com/", &net),
+            Err(RuleError::Duplicate(id))
+        );
+        assert!(add(&mut set, "*.build.example.com", &net).is_ok());
+        assert_eq!(targets(&set), ["build.example.com", "*.build.example.com"]);
+    }
+
+    #[test]
+    fn restore_keeps_order() {
+        let mut set = RuleSet::default();
+        let net = LocalNet::default();
+        for t in ["a.example.com", "b.example.com", "c.example.com"] {
+            add(&mut set, t, &net).unwrap();
+        }
+        let second = set.iter().nth(1).unwrap().id;
+        let (index, rule) = set.remove(second).unwrap();
+        assert_eq!(targets(&set), ["a.example.com", "c.example.com"]);
+        set.restore(index, rule);
+        assert_eq!(
+            targets(&set),
+            ["a.example.com", "b.example.com", "c.example.com"]
+        );
+        assert_eq!(set.remove(RuleId(999)), None);
+    }
+
+    #[test]
+    fn ids_are_not_reused_after_undoable_removal() {
+        let mut set = RuleSet::default();
+        let net = LocalNet::default();
+        let (last, _) = add(&mut set, "a.example.com", &net).unwrap();
+        let (index, rule) = set.remove(last).unwrap();
+        let (new, _) = add(&mut set, "b.example.com", &net).unwrap();
+        assert_ne!(new, last);
+        set.restore(index, rule);
+        assert_eq!(targets(&set), ["a.example.com", "b.example.com"]);
+    }
+
+    #[test]
+    fn rules_can_be_disabled() {
+        let mut set = RuleSet::default();
+        let (id, _) = add(&mut set, "a.example.com", &LocalNet::default()).unwrap();
+        assert!(set.iter().all(|r| r.enabled));
+        assert!(set.set_enabled(id, false));
+        assert!(set.iter().all(|r| !r.enabled));
+        assert!(!set.set_enabled(RuleId(999), false));
+    }
+}
