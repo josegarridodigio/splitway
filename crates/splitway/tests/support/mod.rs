@@ -71,10 +71,8 @@ pub struct World {
     /// What each Tailscale profile announces.
     pub announced: BTreeMap<String, Vec<IpNet>>,
     pub tailscale_hangs: bool,
-    /// What each Tailscale profile reaches, some time after it connects.
-    pub reaches: BTreeMap<String, Vec<IpAddr>>,
-    pub tailscale_settles_in: Duration,
-    tailscale_since: Instant,
+    /// Profiles that were off when they were last used.
+    pub remembered_off: Vec<String>,
     events: Option<mpsc::UnboundedSender<NmEvent>>,
     start: Instant,
 }
@@ -188,9 +186,7 @@ impl Fake {
             tailscale: None,
             announced: BTreeMap::new(),
             tailscale_hangs: false,
-            reaches: BTreeMap::new(),
-            tailscale_settles_in: Duration::ZERO,
-            tailscale_since: Instant::now(),
+            remembered_off: vec![],
             events: None,
             start: Instant::now(),
         })))
@@ -209,7 +205,6 @@ impl Fake {
             ("work".into(), vec!["203.0.113.0/24".parse().unwrap()]),
             ("home".into(), vec![]),
         ]);
-        world.reaches = BTreeMap::from([("home".into(), vec![[100, 64, 0, 9].into()])]);
         world.tailscale = Some(TsStatus {
             state: TsState::Running,
             tailnet: None,
@@ -361,19 +356,6 @@ impl Network for Fake {
 impl Kernel for Fake {
     fn route_interface(&self, ip: IpAddr) -> io::Result<String> {
         let world = self.world();
-        if let Some(active) = world
-            .tailscale
-            .as_ref()
-            .filter(|t| t.state == TsState::Running)
-        {
-            let reached = active
-                .active()
-                .and_then(|profile| world.reaches.get(&profile.id.0));
-            let settled = world.tailscale_since.elapsed() >= world.tailscale_settles_in;
-            if settled && reached.is_some_and(|reached| reached.contains(&ip)) {
-                return Ok("tailscale0".into());
-            }
-        }
         let physical = world.physical.as_ref().map(|p| (0, p.interface.clone()));
         let tunnels = world.vpns.values().filter_map(|v| match &v.state {
             VpnState::Up(tunnel) if !world.kernel_ignores_routes => Some(tunnel),
@@ -435,7 +417,6 @@ impl Tailscale for Fake {
     async fn set_up(&self, on: bool) -> Result<(), TsError> {
         let mut world = self.world();
         world.log(format!("tailscale {}", if on { "up" } else { "down" }));
-        world.tailscale_since = Instant::now();
         let tailscale = world.tailscale.as_mut().ok_or(TsError::NotInstalled)?;
         tailscale.state = if on {
             TsState::Running
@@ -449,14 +430,17 @@ impl Tailscale for Fake {
         sleep(Duration::from_secs(2)).await;
         let mut world = self.world();
         world.log(format!("tailscale switch {}", id.0));
-        world.tailscale_since = Instant::now();
         let routes = world
             .announced
             .get(&id.0)
             .cloned()
             .ok_or(TsError::Failed("refused".into()))?;
+        let off = world.remembered_off.contains(&id.0);
         let tailscale = world.tailscale.as_mut().ok_or(TsError::NotInstalled)?;
         tailscale.routes = routes;
+        if off {
+            tailscale.state = TsState::Stopped;
+        }
         for profile in &mut tailscale.profiles {
             profile.active = profile.id == *id;
         }
@@ -552,7 +536,7 @@ impl Rig {
     pub async fn add(&self, target: &str) -> Outcome {
         self.send(Command::AddRule {
             target: target.into(),
-            via: office().into(),
+            vpn: office(),
         })
         .await
     }

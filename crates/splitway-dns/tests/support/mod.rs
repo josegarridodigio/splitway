@@ -213,16 +213,11 @@ impl Server {
 type Routed = (RuleId, IpAddr, Duration);
 
 #[derive(Clone, Default)]
-pub struct Log(Arc<Mutex<Vec<Routed>>>, Arc<Mutex<Vec<RuleId>>>);
+pub struct Log(Arc<Mutex<Vec<Routed>>>);
 
 impl Log {
     pub fn routed(&self) -> Vec<Routed> {
         self.0.lock().unwrap().clone()
-    }
-
-    /// The rules somebody asked Tailscale for.
-    pub fn wanted(&self) -> Vec<RuleId> {
-        self.1.lock().unwrap().clone()
     }
 }
 
@@ -266,11 +261,6 @@ impl Policy for FakePolicy {
 
     fn physical(&self) -> Option<Upstream> {
         self.physical.clone()
-    }
-
-    async fn wanted(&self, rule: RuleId) {
-        self.log.1.lock().unwrap().push(rule);
-        tokio::time::sleep(self.delay).await;
     }
 
     async fn learned(&self, rule: RuleId, addresses: &[(IpAddr, Duration)]) {

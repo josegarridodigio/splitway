@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use ipnet::IpNet;
 use serde::Serialize;
 use splitway_api::{Activity, Cause, Origin};
-use splitway_core::{Config, DomainName, RuleId, Traffic, Via, VpnConfig, VpnId, Warning};
+use splitway_core::{Config, DomainName, RuleId, Traffic, VpnConfig, VpnId, Warning};
 use splitway_dns::Upstream;
 use splitway_nm::Network;
 use splitway_tailscale::{Tailscale, TsError, TsProfileId, TsStatus};
@@ -35,7 +35,7 @@ pub use policy::DaemonPolicy;
 pub enum Command {
     AddRule {
         target: String,
-        via: Via,
+        vpn: VpnId,
     },
     RemoveRule(RuleId),
     /// Puts back the last removed rule.
@@ -47,15 +47,11 @@ pub enum Command {
     SetNotifications(bool),
     SetTailscaleOn(bool),
     SwitchTailscale(TsProfileId),
-    /// Turns Tailscale on with this profile, whatever it is doing now.
-    ConnectTailscale(TsProfileId),
-    SetTailscaleOnDemand(bool),
     /// Replaces rules, VPN settings and notifications in one step.
     ApplyConfig {
-        rules: Vec<(String, Via, bool)>,
+        rules: Vec<(String, VpnId, bool)>,
         vpns: Vec<(VpnId, VpnConfig)>,
         notifications: bool,
-        tailscale_on_demand: bool,
     },
 }
 
@@ -89,12 +85,10 @@ pub enum CommandError {
     Invalid(String),
     #[error("{0}")]
     Forbidden(String),
-    #[error("{0} is already in the list, with another way out")]
+    #[error("{0} is already in the list, for another VPN")]
     Duplicate(String),
     #[error("only Tailscale reaches {0}")]
     OnlyTailscale(String),
-    #[error("{0}: Tailscale chooses its own ranges")]
-    TailscaleRange(String),
     #[error("there is no such VPN")]
     UnknownVpn,
     #[error("Splitway does not manage this VPN")]
@@ -126,10 +120,6 @@ pub enum RuleState {
     Disabled,
     /// Every known address was confirmed by the kernel to use the VPN.
     ViaVpn,
-    /// Every known address was confirmed by the kernel to use Tailscale.
-    ViaTailscale,
-    /// Its Tailscale account is not in use now.
-    Standby,
     /// The VPN is down or not managed: the destination goes out directly.
     Direct,
     /// No address is known yet, or its route is not in place yet.
@@ -172,7 +162,7 @@ pub struct VpnView {
 pub struct RuleView {
     pub id: RuleId,
     pub target: String,
-    pub via: Via,
+    pub vpn: VpnId,
     pub enabled: bool,
     pub state: RuleState,
     /// Why it is in that state, when there is something to explain.
@@ -190,12 +180,11 @@ pub struct Snapshot {
     /// The interface unlisted traffic leaves through.
     pub direct_interface: Option<String>,
     pub notifications: bool,
-    pub tailscale_on_demand: bool,
     /// Whether a removed rule can be brought back.
     pub can_undo: bool,
 }
 
-/// Something worth interrupting the user for. Those of a VPN hold its name.
+/// Something worth interrupting the user for. Holds the VPN's name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
     VpnLost(String),
@@ -203,23 +192,7 @@ pub enum Notice {
     AuthFailed(String),
     /// Someone connected it from outside, so now it carries all traffic.
     AllTraffic(String),
-    /// Opening a destination turned Tailscale on.
-    TailscaleOn {
-        account: String,
-        destination: String,
-    },
-    /// Someone opened a destination whose account is not in use.
-    TailscaleNeeded {
-        account: String,
-        profile: TsProfileId,
-        destination: String,
-        /// The account that would have to stop.
-        in_use: Option<String>,
-    },
 }
-
-/// The interface Tailscale creates on Linux.
-const TAILSCALE_INTERFACE: &str = "tailscale0";
 
 /// DNS work the daemon starts by itself.
 #[async_trait]
@@ -264,8 +237,6 @@ enum Input {
     Request(Request, Reply),
     History(oneshot::Sender<Vec<Activity>>),
     ClearHistory(oneshot::Sender<()>),
-    /// A program asked for a name of a rule that uses Tailscale.
-    Wanted(RuleId, oneshot::Sender<()>),
     Learned(
         RuleId,
         Vec<(IpAddr, std::time::Duration)>,

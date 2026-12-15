@@ -7,11 +7,13 @@ mod cli;
 
 use async_trait::async_trait;
 use ipnet::IpNet;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use splitway_core::DomainName;
-pub use splitway_core::TsProfileId;
 
 pub use cli::TailscaleCli;
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TsProfileId(pub String);
 
 /// An account Tailscale is logged in to. One at most is active.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -56,15 +58,6 @@ impl TsStatus {
     pub fn active(&self) -> Option<&TsProfile> {
         self.profiles.iter().find(|profile| profile.active)
     }
-
-    pub fn profile(&self, id: &TsProfileId) -> Option<&TsProfile> {
-        self.profiles.iter().find(|profile| profile.id == *id)
-    }
-
-    /// Whether connections go through this profile now.
-    pub fn uses(&self, id: &TsProfileId) -> bool {
-        self.state == TsState::Running && self.active().is_some_and(|active| active.id == *id)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -77,10 +70,6 @@ pub enum TsError {
     Failed(String),
     #[error("Tailscale replaced that profile with another one")]
     Replaced,
-    #[error("another Tailscale profile is in use")]
-    InUse,
-    #[error("the Tailscale profile has to log in again")]
-    NeedsLogin,
     #[error("Tailscale answered in an unknown format")]
     Format,
 }

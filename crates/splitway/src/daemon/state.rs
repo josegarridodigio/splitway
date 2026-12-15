@@ -10,8 +10,9 @@ use std::{
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use splitway_api::Activity;
-use splitway_core::{Learned, TsProfileId, VpnId};
+use splitway_core::{Learned, VpnId};
 use splitway_nm::SavedProfile;
+use splitway_tailscale::TsProfileId;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct State {

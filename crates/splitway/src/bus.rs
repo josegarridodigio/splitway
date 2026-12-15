@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 use splitway_api::{
-    API, Activity, BUS_NAME, Change, ConfigDocument, ErrorCode, History, NoticeKind, OBJECT,
-    Origin, Rule, RuleDocument, RuleState, Status, Tailscale, TailscaleProfile, TailscaleState,
-    Vpn, VpnDocument, VpnHealth,
+    API, Activity, BUS_NAME, Change, ConfigDocument, ErrorCode, History, OBJECT, Origin, Rule,
+    RuleDocument, RuleState, Status, Tailscale, TailscaleProfile, TailscaleState, Vpn, VpnDocument,
+    VpnHealth,
 };
 use splitway_core::{RuleId, Traffic, VpnConfig, VpnId, Warning};
 use splitway_tailscale::{TsProfileId, TsState, TsStatus};
@@ -30,7 +30,6 @@ enum BusError {
     Invalid(String),
     Forbidden(String),
     OnlyTailscale(String),
-    TailscaleRange(String),
     Duplicate(String),
     UnknownVpn(String),
     UnknownRule(String),
@@ -54,7 +53,6 @@ impl CommandError {
             Self::Forbidden(_) => ErrorCode::Forbidden,
             Self::Duplicate(_) => ErrorCode::Duplicate,
             Self::OnlyTailscale(_) => ErrorCode::OnlyTailscale,
-            Self::TailscaleRange(_) => ErrorCode::TailscaleRange,
             Self::UnknownVpn => ErrorCode::UnknownVpn,
             Self::NotManaged => ErrorCode::NotManaged,
             Self::UnknownRule => ErrorCode::UnknownRule,
@@ -78,7 +76,6 @@ impl From<CommandError> for BusError {
             ErrorCode::Forbidden => Self::Forbidden(text),
             ErrorCode::Duplicate => Self::Duplicate(text),
             ErrorCode::OnlyTailscale => Self::OnlyTailscale(text),
-            ErrorCode::TailscaleRange => Self::TailscaleRange(text),
             ErrorCode::UnknownVpn => Self::UnknownVpn(text),
             ErrorCode::UnknownRule => Self::UnknownRule(text),
             ErrorCode::UnknownProfile => Self::UnknownProfile(text),
@@ -132,19 +129,8 @@ impl Service {
         vpn: String,
         options: Options,
     ) -> Result<String, BusError> {
-        let via = self.vpn(&vpn)?.into();
-        self.change(Command::AddRule { target, via }, &options)
-            .await
-    }
-
-    async fn add_tailscale_rule(
-        &self,
-        target: String,
-        profile: String,
-        options: Options,
-    ) -> Result<String, BusError> {
-        let via = self.profile(&profile)?.into();
-        self.change(Command::AddRule { target, via }, &options)
+        let vpn = self.vpn(&vpn)?;
+        self.change(Command::AddRule { target, vpn }, &options)
             .await
     }
 
@@ -229,21 +215,6 @@ impl Service {
             .await
     }
 
-    async fn connect_tailscale(&self, id: String, options: Options) -> Result<String, BusError> {
-        let profile = self.profile(&id)?;
-        self.change(Command::ConnectTailscale(profile), &options)
-            .await
-    }
-
-    async fn set_tailscale_on_demand(
-        &self,
-        on: bool,
-        options: Options,
-    ) -> Result<String, BusError> {
-        self.change(Command::SetTailscaleOnDemand(on), &options)
-            .await
-    }
-
     async fn apply_config(&self, document: String, options: Options) -> Result<String, BusError> {
         let document: ConfigDocument = serde_json::from_str(&document).map_err(|error| {
             BusError::Invalid(format!("the configuration is not valid: {error}"))
@@ -256,19 +227,10 @@ impl Service {
         for RuleDocument {
             target,
             vpn,
-            tailscale,
             enabled,
         } in document.rules
         {
-            let via = match (vpn, tailscale) {
-                (Some(vpn), None) => self.vpn(&vpn)?.into(),
-                (None, Some(profile)) => self.profile(&profile)?.into(),
-                _ => {
-                    let reason = format!("{target:?} needs either `vpn` or `tailscale`");
-                    return Err(BusError::Invalid(reason));
-                }
-            };
-            rules.push((target, via, enabled));
+            rules.push((target, self.vpn(&vpn)?, enabled));
         }
         let mut vpns = Vec::new();
         for VpnDocument {
@@ -294,13 +256,11 @@ impl Service {
             ));
         }
         let notifications = document.notifications;
-        let tailscale_on_demand = document.tailscale_on_demand;
         self.change(
             Command::ApplyConfig {
                 rules,
                 vpns,
                 notifications,
-                tailscale_on_demand,
             },
             &options,
         )
@@ -310,8 +270,9 @@ impl Service {
     #[zbus(signal)]
     async fn state_changed(emitter: &SignalEmitter<'_>, state: &str) -> zbus::Result<()>;
 
+    /// `kind` is `vpn-lost`, `vpn-back`, `auth-failed` or `all-traffic`.
     #[zbus(signal)]
-    async fn notice(emitter: &SignalEmitter<'_>, notice: &str) -> zbus::Result<()>;
+    async fn notice(emitter: &SignalEmitter<'_>, kind: &str, vpn: &str) -> zbus::Result<()>;
 }
 
 impl Service {
@@ -348,9 +309,6 @@ impl Service {
             Warning::OverlapsLocalSubnet(subnet) => {
                 format!("it overlaps the local network {subnet}, which keeps its own addresses")
             }
-            Warning::NotOnDemand => {
-                "using an address does not turn Tailscale on: add its name for that".to_owned()
-            }
         });
         json(&Change {
             api: API,
@@ -359,28 +317,6 @@ impl Service {
             risk,
             rule: rule.map(|rule| rule.0),
             warnings: warnings.collect(),
-        })
-    }
-
-    /// Finds a Tailscale profile by its id or its label.
-    fn profile(&self, text: &str) -> Result<TsProfileId, BusError> {
-        let snapshot = self.handle.snapshot();
-        let snapshot = snapshot.borrow();
-        let absent = || BusError::Tailscale("Tailscale is not installed".to_owned());
-        let profiles = &snapshot.tailscale.as_ref().ok_or_else(absent)?.profiles;
-        let by_id = profiles.iter().find(|profile| profile.id.0 == text);
-        let found = by_id.or_else(|| profiles.iter().find(|profile| profile.label == text));
-        let shared = || {
-            profiles
-                .iter()
-                .any(|p| p.shared_label.as_deref() == Some(text))
-        };
-        found.map(|profile| profile.id.clone()).ok_or_else(|| {
-            BusError::UnknownProfile(if shared() {
-                format!("several Tailscale profiles are called {text:?}: use an id")
-            } else {
-                format!("there is no Tailscale profile called {text:?}")
-            })
         })
     }
 
@@ -426,14 +362,11 @@ pub fn status(snapshot: &Snapshot) -> Status {
     let rules = snapshot.rules.iter().map(|rule| Rule {
         id: rule.id.0,
         target: rule.target.clone(),
-        vpn: rule.via.vpn().map(|id| id.0.clone()),
-        tailscale: rule.via.tailscale().map(|id| id.0.clone()),
+        vpn: rule.vpn.0.clone(),
         enabled: rule.enabled,
         state: match rule.state {
             daemon::RuleState::Disabled => RuleState::Disabled,
             daemon::RuleState::ViaVpn => RuleState::ViaVpn,
-            daemon::RuleState::ViaTailscale => RuleState::ViaTailscale,
-            daemon::RuleState::Standby => RuleState::Standby,
             daemon::RuleState::Direct => RuleState::Direct,
             daemon::RuleState::Pending => RuleState::Pending,
             daemon::RuleState::Conflict => RuleState::Conflict,
@@ -471,7 +404,6 @@ pub fn status(snapshot: &Snapshot) -> Status {
         tailscale: snapshot.tailscale.as_ref().map(tailscale),
         direct_interface: snapshot.direct_interface.clone(),
         notifications: snapshot.notifications,
-        tailscale_on_demand: snapshot.tailscale_on_demand,
         can_undo: snapshot.can_undo,
     }
 }
@@ -510,40 +442,6 @@ fn tailscale(status: &TsStatus) -> Tailscale {
     }
 }
 
-fn public_notice(notice: Notice) -> splitway_api::Notice {
-    let about = |kind, name| splitway_api::Notice {
-        kind,
-        name,
-        destination: None,
-        profile: None,
-        in_use: None,
-    };
-    match notice {
-        Notice::VpnLost(vpn) => about(NoticeKind::VpnLost, vpn),
-        Notice::VpnBack(vpn) => about(NoticeKind::VpnBack, vpn),
-        Notice::AuthFailed(vpn) => about(NoticeKind::AuthFailed, vpn),
-        Notice::AllTraffic(vpn) => about(NoticeKind::AllTraffic, vpn),
-        Notice::TailscaleOn {
-            account,
-            destination,
-        } => splitway_api::Notice {
-            destination: Some(destination),
-            ..about(NoticeKind::TailscaleOn, account)
-        },
-        Notice::TailscaleNeeded {
-            account,
-            profile,
-            destination,
-            in_use,
-        } => splitway_api::Notice {
-            destination: Some(destination),
-            profile: Some(profile.0),
-            in_use,
-            ..about(NoticeKind::TailscaleNeeded, account)
-        },
-    }
-}
-
 fn export(snapshot: &Snapshot) -> ConfigDocument {
     let vpns = snapshot
         .vpns
@@ -552,7 +450,6 @@ fn export(snapshot: &Snapshot) -> ConfigDocument {
     ConfigDocument {
         api: API,
         notifications: snapshot.notifications,
-        tailscale_on_demand: snapshot.tailscale_on_demand,
         vpns: vpns
             .map(|vpn| VpnDocument {
                 vpn: vpn.id.0.clone(),
@@ -567,8 +464,7 @@ fn export(snapshot: &Snapshot) -> ConfigDocument {
             .iter()
             .map(|rule| RuleDocument {
                 target: rule.target.clone(),
-                vpn: rule.via.vpn().map(|id| id.0.clone()),
-                tailscale: rule.via.tailscale().map(|id| id.0.clone()),
+                vpn: rule.vpn.0.clone(),
                 enabled: rule.enabled,
             })
             .collect(),
@@ -622,14 +518,15 @@ pub async fn serve(connection: &Connection, handle: Handle) -> zbus::Result<()> 
     let emitter = SignalEmitter::new(connection, OBJECT)?.into_owned();
     tokio::spawn(async move {
         loop {
-            let notice = match notices.recv().await {
-                Ok(notice) => notice,
+            let (kind, vpn) = match notices.recv().await {
+                Ok(Notice::VpnLost(vpn)) => ("vpn-lost", vpn),
+                Ok(Notice::VpnBack(vpn)) => ("vpn-back", vpn),
+                Ok(Notice::AuthFailed(vpn)) => ("auth-failed", vpn),
+                Ok(Notice::AllTraffic(vpn)) => ("all-traffic", vpn),
                 Err(RecvError::Lagged(_)) => continue,
                 Err(RecvError::Closed) => return,
             };
-            if let Ok(notice) = json(&public_notice(notice)) {
-                let _ = Service::notice(&emitter, &notice).await;
-            }
+            let _ = Service::notice(&emitter, kind, &vpn).await;
         }
     });
     Ok(())

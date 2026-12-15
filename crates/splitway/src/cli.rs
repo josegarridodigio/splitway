@@ -95,10 +95,6 @@ struct WhichVpn {
     /// Name or id. It can be left out when Splitway manages only one.
     #[arg(long, default_value = "", hide_default_value = true)]
     vpn: String,
-    /// Use Tailscale with this profile instead, given by its id or its name.
-    /// Opening the destination turns it on.
-    #[arg(long, value_name = "PROFILE", conflicts_with = "vpn")]
-    tailscale: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -155,16 +151,8 @@ enum VpnCommand {
 #[derive(Debug, Subcommand)]
 enum TailscaleCommand {
     Status,
-    Up {
-        /// Use this profile, given by its id or its name.
-        profile: Option<String>,
-    },
+    Up,
     Down,
-    /// Choose whether opening a destination turns Tailscale on.
-    OnDemand {
-        #[arg(action = ArgAction::Set, value_parser = on_off, value_name = "on|off")]
-        state: bool,
-    },
     /// Change to another profile, given by its id or its name.
     Switch {
         profile: String,
@@ -330,12 +318,9 @@ async fn talk(client: &Client, command: Command, options: Options) -> Result<Out
             return Output::new(&document, text);
         }
         Command::Config(ConfigCommand::Apply { file }) => Call::ApplyConfig(read_document(&file)?),
-        Command::Rule(RuleCommand::Add { target, which }) => match which.tailscale {
-            Some(profile) => Call::AddTailscaleRule { target, profile },
-            None => Call::AddRule {
-                target,
-                vpn: which.vpn,
-            },
+        Command::Rule(RuleCommand::Add { target, which }) => Call::AddRule {
+            target,
+            vpn: which.vpn,
         },
         Command::Rule(RuleCommand::Remove { rule }) => {
             Call::RemoveRule(client.find_rule(&rule).await?)
@@ -361,12 +346,7 @@ async fn talk(client: &Client, command: Command, options: Options) -> Result<Out
                 .await?
         }
         Command::Notifications { state } => Call::SetNotifications(state),
-        Command::Tailscale(TailscaleCommand::Up { profile }) => {
-            profile.map_or(Call::SetTailscaleOn(true), Call::ConnectTailscale)
-        }
-        Command::Tailscale(TailscaleCommand::OnDemand { state }) => {
-            Call::SetTailscaleOnDemand(state)
-        }
+        Command::Tailscale(TailscaleCommand::Up) => Call::SetTailscaleOn(true),
         Command::Tailscale(TailscaleCommand::Down) => Call::SetTailscaleOn(false),
         Command::Tailscale(TailscaleCommand::Switch { profile }) => {
             client.switch_to(profile).await?

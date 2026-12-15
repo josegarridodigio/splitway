@@ -40,8 +40,6 @@ pub fn plan(rules: &RuleSet, learned: &Learned, net: &LocalNet) -> RoutePlan {
     let mut plan = RoutePlan::default();
     let mut owners: BTreeMap<IpNet, (&VpnId, RuleId)> = BTreeMap::new();
     for rule in rules.iter().filter(|rule| rule.enabled) {
-        // Tailscale routes the others by itself.
-        let Some(vpn) = rule.via.vpn() else { continue };
         let prefixes: Vec<IpNet> = match &rule.target {
             Target::Net(range) => vec![*range],
             Target::Domain(_) | Target::Wildcard(_) => {
@@ -62,13 +60,13 @@ pub fn plan(rules: &RuleSet, learned: &Learned, net: &LocalNet) -> RoutePlan {
                 Some(shadowed(tailscale))
             } else if forbidden(&prefix, net).is_some() {
                 Some(Issue::UnsafeAddress(prefix.addr()))
-            } else if let Some((owner, winner)) = owners.get(&prefix) {
-                (*owner != vpn).then_some(Issue::Conflict { winner: *winner })
+            } else if let Some((vpn, winner)) = owners.get(&prefix) {
+                (*vpn != &rule.vpn).then_some(Issue::Conflict { winner: *winner })
             } else {
-                let routes = plan.routes.entry(vpn.clone()).or_default();
+                let routes = plan.routes.entry(rule.vpn.clone()).or_default();
                 if routes.len() < MAX_ROUTES_PER_VPN {
                     routes.insert(prefix);
-                    owners.insert(prefix, (vpn, rule.id));
+                    owners.insert(prefix, (&rule.vpn, rule.id));
                     None
                 } else {
                     Some(Issue::LimitReached)

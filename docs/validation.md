@@ -32,9 +32,7 @@ Installed without a password on the same machine, with two listed sites.
 | Adding and removing a rule | Under 0.2 s |
 | `kill -9` on the daemon | The DNS device is back within 3 s; the site kept answering |
 | Stopping the service | Names resolve as usual |
-| Opening a destination of a Tailscale account while Tailscale is off | It turns on and the first visit works: 0.9 s in all, 0.5 s of them waiting for the route. SSH works too, and the VPN's rules keep working |
-| Opening it while another account is in use | A notice with a button. The other account keeps its connections |
-| Opening it just after turning Tailscale off | It stays off, and a notice offers to turn it on |
+| Turning Tailscale on with each of two accounts, beside the VPN | Their devices answer and the VPN's rules keep working |
 | Sending all traffic through the VPN, and back | 0.3 s each way, without reconnecting. Every site and every name used the VPN meanwhile, and the local network stayed reachable |
 
 It also found two defects that the tests had missed, because the simulated

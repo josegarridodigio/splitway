@@ -6,7 +6,7 @@ use std::{
 };
 
 use ipnet::IpNet;
-use splitway_core::{LocalNet, Rule, RuleSet, Via, VpnId, effective, plan, routing_domains};
+use splitway_core::{LocalNet, RuleSet, VpnId, effective, plan, routing_domains};
 use splitway_nm::{DnsScope, NmError, VpnState};
 use tokio::time::Instant;
 use tracing::warn;
@@ -224,7 +224,11 @@ impl Engine {
     async fn apply_dns(&mut self) {
         let mut rules = RuleSet::default();
         for (index, rule) in self.config.rules.iter().enumerate() {
-            if self.handles(rule) {
+            if self
+                .vpns
+                .get(&rule.vpn)
+                .is_some_and(|vpn| vpn.config.managed)
+            {
                 rules.restore(index, rule.clone());
             }
         }
@@ -246,14 +250,6 @@ impl Engine {
         }
     }
 
-    /// Whether something can carry this rule, so that its names matter.
-    pub(super) fn handles(&self, rule: &Rule) -> bool {
-        match &rule.via {
-            Via::Vpn(id) => self.vpns.get(id).is_some_and(|vpn| vpn.config.managed),
-            Via::Tailscale(_) => self.tailscale.status.is_some(),
-        }
-    }
-
     fn share_routing(&self) {
         let vpns = self.managed().map(|(id, vpn)| {
             let upstream = vpn.is_healthy().then(|| vpn.upstream()).flatten();
@@ -268,7 +264,6 @@ impl Engine {
                 .map(|(id, _)| id.clone()),
             rules: self.config.rules.clone(),
             vpns: vpns.collect(),
-            tailscale: self.tailscale.dns(),
             physical: self
                 .physical
                 .as_ref()

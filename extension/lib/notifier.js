@@ -1,9 +1,9 @@
-// Notifications about VPNs that drop and come back, and Tailscale when it is needed.
+// Notifications about VPNs that drop and come back.
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
-import {errorText, noticeText} from './format.js';
+import {noticeText} from './format.js';
 
 export class Notifier {
     constructor(client, icons, t) {
@@ -11,9 +11,9 @@ export class Notifier {
         this._t = t;
         this._client = client;
         this._source = null;
-        // One per VPN or Tailscale profile, so that "it is back" replaces "it is down".
+        // One per VPN, so that "it is back" replaces "it is down".
         this._shown = new Map();
-        this._noticeId = client.connect('notice', (_client, notice) => this._show(notice));
+        this._noticeId = client.connect('notice', (_client, kind, vpn) => this._show(kind, vpn));
     }
 
     destroy() {
@@ -21,9 +21,8 @@ export class Notifier {
         this._source?.destroy();
     }
 
-    _show(notice) {
-        const {kind, name, profile} = notice;
-        const text = noticeText(notice, this._t);
+    _show(kind, vpn) {
+        const text = noticeText(kind, vpn, this._t);
         if (!text)
             return;
         if (!this._source) {
@@ -38,27 +37,16 @@ export class Notifier {
             source: this._source,
             title: text.title,
             body: text.body,
-            gicon: this._icons[{'vpn-back': 'connected', 'tailscale-on': 'connected', 'all-traffic': 'everything'}[kind] ?? 'degraded'],
+            gicon: this._icons[{'vpn-back': 'connected', 'all-traffic': 'everything'}[kind] ?? 'degraded'],
         });
-        if (text.button)
-            notification.addAction(text.button, () => this._connect(profile));
         notification.connect('destroy', () => {
-            if (this._shown.get(name) === notification)
-                this._shown.delete(name);
+            if (this._shown.get(vpn) === notification)
+                this._shown.delete(vpn);
         });
         // In this order: a source without notifications goes away.
-        const previous = this._shown.get(name);
-        this._shown.set(name, notification);
+        const previous = this._shown.get(vpn);
+        this._shown.set(vpn, notification);
         this._source.addNotification(notification);
         previous?.destroy();
-    }
-
-    async _connect(profile) {
-        try {
-            await this._client.connectTailscale(profile);
-        } catch (error) {
-            if (error.code !== 'Cancelled')
-                Main.notifyError('Splitway', errorText(error, this._t));
-        }
     }
 }

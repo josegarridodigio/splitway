@@ -47,7 +47,7 @@ export function ruleSummary(rule, t) {
 
 /** Why a rule is not doing what it says. */
 export function causeText(cause, t) {
-    const {gettext: _, pgettext} = t;
+    const {gettext: _} = t;
     const fill = (text, ...values) => text.replace(/%s/g, () => values.shift());
     switch (cause?.kind) {
     case 'earlier-rule':
@@ -59,19 +59,7 @@ export function causeText(cause, t) {
     case 'vpn-missing':
         return _('Its VPN no longer exists');
     case 'tailscale-address':
-        return _('Only Tailscale reaches it: add it with an account of Tailscale');
-    case 'tailscale-missing':
-        return _('Tailscale is not installed');
-    case 'profile-missing':
-        return _('Its Tailscale profile no longer exists');
-    case 'tailscale-login':
-        return _('Log in from Tailscale');
-    case 'tailscale-off':
-        return pgettext('Tailscale', 'Off');
-    case 'other-account':
-        return fill(_('In use: %s'), cause.in_use);
-    case 'out-of-reach':
-        return fill(_('This account does not reach %s'), cause.address);
+        return _('Not needed: turn on Tailscale to reach it');
     case 'tailscale':
         return _('Tailscale already takes care of it');
     case 'exit-node':
@@ -85,38 +73,13 @@ export function causeText(cause, t) {
     }
 }
 
-/** The name of a Tailscale profile, next to what it is. */
-function profileName(id, tailscale) {
-    const profile = tailscale?.profiles.find(p => p.id === id);
-    return `Tailscale · ${profile?.label ?? id}`;
-}
-
-/** Everything a destination can go through, as `addRule` takes it. */
-export function waysOut({vpns, tailscale}) {
-    const managed = vpns.filter(vpn => vpn.managed).map(({id, name}) => ({kind: 'vpn', id, label: name}));
-    const profiles = (tailscale?.profiles ?? [])
-        .map(({id}) => ({kind: 'tailscale', id, label: profileName(id, tailscale)}));
-    return [...managed, ...profiles].map(way => ({...way, key: `${way.kind}:${way.id}`}));
-}
-
-/** What to say about a new rule that was accepted with warnings. */
-export function warningText(way, t) {
-    const {gettext: _} = t;
-    return way.kind === 'tailscale'
-        ? _('Added. Using the address does not turn Tailscale on: for that, add its name')
-        : _('Added. It overlaps your local network, which keeps its own addresses');
-}
-
 /** The state of a rule: a word, an icon, and an explanation when one helps. */
-export function ruleState(rule, {vpns, tailscale}, t) {
+export function ruleState(rule, vpns, t) {
     const {gettext: _} = t;
     const vpn = vpns.find(v => v.id === rule.vpn)?.name ?? _('missing VPN');
-    const profile = rule.tailscale ? profileName(rule.tailscale, tailscale) : '';
     const state = {
         'disabled': [_('Off'), 'media-playback-pause-symbolic', null],
         'via-vpn': [vpn, 'object-select-symbolic', null],
-        'via-tailscale': [profile, 'object-select-symbolic', null],
-        'standby': [profile, 'media-playback-stop-symbolic', `${causeText(rule.cause, t)} · ${profile}`],
         'direct': [_('Direct'), 'network-transmit-receive-symbolic', null],
         'pending': [_('Waiting'), 'content-loading-symbolic', _('No address is known yet')],
         'conflict': [_('Conflict'), 'dialog-warning-symbolic', causeText(rule.cause, t)],
@@ -128,8 +91,8 @@ export function ruleState(rule, {vpns, tailscale}, t) {
 }
 
 /** Everything about a rule in one line, under its target. */
-export function ruleLine(rule, status, t) {
-    const {label, explanation} = ruleState(rule, status, t);
+export function ruleLine(rule, vpns, t) {
+    const {label, explanation} = ruleState(rule, vpns, t);
     return [explanation ?? label, ruleSummary(rule, t)].filter(Boolean).join(' · ');
 }
 
@@ -180,9 +143,8 @@ export function errorText(error, t) {
     const texts = {
         Invalid: _('Write an address, a range, a domain or a wildcard such as *.example.com'),
         Forbidden: _('That destination has to stay on the local network'),
-        OnlyTailscale: _('Only Tailscale reaches that destination: choose one of its accounts below'),
-        TailscaleRange: _('With Tailscale, write a name or a single address'),
-        Duplicate: _('That destination is already in the list, with another way out'),
+        OnlyTailscale: _('No need to add it: it works while Tailscale is on'),
+        Duplicate: _('That destination is already in the list, for another VPN'),
         UnknownVpn: _('That VPN no longer exists'),
         UnknownRule: _('That destination is no longer in the list'),
         UnknownProfile: _('That Tailscale profile no longer exists'),
@@ -215,9 +177,6 @@ export function activityText(change, t) {
         'vpn-set': [fill(_('Changed the settings of %s')), 'preferences-system-symbolic'],
         'traffic-all': [fill(_('All traffic through %s')), 'network-workgroup-symbolic'],
         'traffic-chosen': [fill(_('Only the chosen destinations through %s')), 'view-list-symbolic'],
-        'tailscale-connect': [fill(_('Turned on Tailscale with %s')), 'network-vpn-symbolic'],
-        'on-demand-on': [_('Tailscale turns on when it is needed'), 'preferences-system-symbolic'],
-        'on-demand-off': [_('Tailscale no longer turns on by itself'), 'preferences-system-symbolic'],
         'notifications-on': [_('Turned on notifications'), 'preferences-system-symbolic'],
         'notifications-off': [_('Turned off notifications'), 'preferences-system-symbolic'],
         'config-apply': [_('Replaced the whole configuration'), 'document-save-symbolic'],
@@ -230,7 +189,6 @@ export function activityText(change, t) {
         cli: _('Command line'),
         mcp: _('AI agent'),
         system: _('The network menu'),
-        'on-demand': _('Splitway, on opening a destination'),
     }[change.origin] ?? _('Another program');
     return {title, icon, origin};
 }
@@ -251,12 +209,9 @@ export function agoText(seconds, t) {
 }
 
 /** The notification for an event of the daemon, or null if it is unknown. */
-export function noticeText({kind, name, destination, in_use: inUse}, t) {
+export function noticeText(kind, vpn, t) {
     const {gettext: _} = t;
-    const fill = (text, ...values) => {
-        values = values.length > 0 ? values : [name];
-        return text.replace(/%s/g, () => values.shift());
-    };
+    const fill = text => text.replace('%s', () => vpn);
     return {
         'vpn-lost': {
             title: fill(_('%s is down')),
@@ -269,17 +224,6 @@ export function noticeText({kind, name, destination, in_use: inUse}, t) {
         'all-traffic': {
             title: fill(_('All traffic goes through %s')),
             body: _('You turned it on from the system menu. Splitway can go back to the chosen destinations.'),
-        },
-        'tailscale-on': {
-            title: _('Tailscale is on'),
-            body: fill(_('%s goes through %s.'), destination, name),
-        },
-        'tailscale-needed': {
-            title: fill(_('%s needs Tailscale'), destination),
-            body: inUse
-                ? fill(_('It works with %s. Changing cuts the connections of %s.'), name, inUse)
-                : fill(_('It works with %s.'), name),
-            button: inUse ? _('Change') : _('Turn on'),
         },
         'auth-failed': {
             title: fill(_('%s rejected the password')),

@@ -10,17 +10,18 @@ mod support;
 use std::time::Duration;
 
 use splitway::bus;
-use splitway_dns::Policy;
 use support::{Fake, OnConnect, Rig, config};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let fake = Fake::new().with_tailscale();
-    fake.world().slow_to_leave = true;
-    let reached = fake.world().reaches["home"].clone();
-    fake.world().reaches.insert("work".into(), reached);
-    // `fresh` starts as on a new installation.
+    // `fresh` starts as on a new installation, without Tailscale.
     let fresh = std::env::args().any(|argument| argument == "fresh");
+    let fake = if fresh {
+        Fake::new()
+    } else {
+        Fake::new().with_tailscale()
+    };
+    fake.world().slow_to_leave = true;
     let rules = [
         ("build.example.com", "office"),
         ("*.example.com", "office"),
@@ -46,19 +47,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("another Splitway is on this bus".into());
     }
     println!("ready");
-    // Someone opens the last destination: `kill -USR2`.
-    let kind = tokio::signal::unix::SignalKind::user_defined2();
-    let mut opens = tokio::signal::unix::signal(kind)?;
-    let daemon = rig.daemon.clone();
-    tokio::spawn(async move {
-        while opens.recv().await.is_some() {
-            let last = daemon.snapshot().borrow().rules.last().map(|rule| rule.id);
-            let Some(last) = last else { continue };
-            daemon.policy().wanted(last).await;
-            let address = ([100, 64, 0, 9].into(), Duration::from_mins(1));
-            daemon.policy().learned(last, &[address]).await;
-        }
-    });
     // A drop on request: `kill -USR1`.
     let kind = tokio::signal::unix::SignalKind::user_defined1();
     let mut drops = tokio::signal::unix::signal(kind)?;

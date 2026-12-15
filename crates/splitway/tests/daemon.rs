@@ -8,7 +8,7 @@ use splitway::daemon::{
     Command, CommandError, Notice, Paths, Request, RuleState, VpnHealth, cleanup,
 };
 use splitway_api::{Cause, Origin, Path};
-use splitway_core::{Config, LocalNet, Traffic, VpnConfig, VpnId, Warning};
+use splitway_core::{Config, Traffic, VpnConfig, VpnId, Warning};
 use splitway_dns::{Policy, Route};
 use splitway_nm::VpnState;
 use splitway_tailscale::{TsProfileId, TsState};
@@ -53,7 +53,7 @@ async fn adding_twice_changes_nothing() {
     assert_eq!((second.changed, second.rule), (false, first.rule));
     let other = Command::AddRule {
         target: "build.example.com".into(),
-        via: VpnId("lab".into()).into(),
+        vpn: VpnId("lab".into()),
     };
     assert_eq!(
         rig.daemon.send(other).await,
@@ -67,7 +67,7 @@ async fn bad_requests_are_refused_with_a_reason() {
     let rig = Rig::start(&[]).await;
     let add = |target: &str, vpn: &str| Command::AddRule {
         target: target.into(),
-        via: VpnId(vpn.into()).into(),
+        vpn: VpnId(vpn.into()),
     };
     let sent = rig.daemon.send(add("nonsense", "office")).await;
     assert!(matches!(sent, Err(CommandError::Invalid(_))), "{sent:?}");
@@ -102,7 +102,7 @@ async fn a_change_that_cannot_be_saved_is_not_made() {
     fs::create_dir(rig.dir.path().join("config.toml")).unwrap();
     let command = Command::AddRule {
         target: "203.0.113.7".into(),
-        via: office().into(),
+        vpn: office(),
     };
     assert!(matches!(
         rig.daemon.send(command).await,
@@ -568,7 +568,7 @@ async fn switching_profile_recomputes_shadowed_rules() {
     );
     let forbidden = Command::AddRule {
         target: "100.64.0.9".into(),
-        via: office().into(),
+        vpn: office(),
     };
     assert!(matches!(
         rig.daemon.send(forbidden).await,
@@ -688,7 +688,7 @@ async fn a_rehearsal_changes_nothing() {
     let commands = [
         Command::AddRule {
             target: "198.51.100.7".into(),
-            via: office().into(),
+            vpn: office(),
         },
         Command::RemoveRule(rig.rule(0).id),
         Command::SetVpnOn(office(), false),
@@ -698,7 +698,6 @@ async fn a_rehearsal_changes_nothing() {
             rules: vec![],
             vpns: vec![],
             notifications: true,
-            tailscale_on_demand: true,
         },
     ];
     for command in commands {
@@ -714,7 +713,7 @@ async fn a_rehearsal_changes_nothing() {
     }
     let bad = Command::AddRule {
         target: "nonsense".into(),
-        via: office().into(),
+        vpn: office(),
     };
     assert!(
         rig.daemon
@@ -746,7 +745,6 @@ async fn risky_requests_need_confirmation() {
             rules: vec![],
             vpns: vec![],
             notifications: true,
-            tailscale_on_demand: true,
         },
         Command::SetTailscaleOn(false),
         switch_to("home"),
@@ -768,7 +766,7 @@ async fn risky_requests_need_confirmation() {
     let safe = [
         Command::AddRule {
             target: "203.0.113.7".into(),
-            via: office().into(),
+            vpn: office(),
         },
         Command::SetVpnConfig(office(), preferences),
         Command::SetNotifications(false),
@@ -792,7 +790,7 @@ async fn applying_a_document_is_all_or_nothing() {
     let rig = Rig::start(&[("*.example.com", "office"), ("203.0.113.7", "office")]).await;
     rig.learn(0, [203, 0, 113, 20]).await;
     let before = rig.snapshot();
-    let rule = |target: &str, vpn: &str| (target.to_owned(), VpnId(vpn.into()).into(), true);
+    let rule = |target: &str, vpn: &str| (target.to_owned(), VpnId(vpn.into()), true);
     let apply = |rules, vpns: &[&str]| Command::ApplyConfig {
         rules,
         vpns: vpns
@@ -800,7 +798,6 @@ async fn applying_a_document_is_all_or_nothing() {
             .map(|v| (VpnId((*v).into()), ALWAYS_ON))
             .collect(),
         notifications: true,
-        tailscale_on_demand: true,
     };
     // A bad rule at the end, then a VPN that refuses after another accepted.
     let bad = rig
@@ -860,7 +857,7 @@ async fn history_keeps_the_last_50_with_their_origin() {
         rig.daemon
             .request(request(Command::AddRule {
                 target,
-                via: office().into(),
+                vpn: office(),
             }))
             .await
             .unwrap();
@@ -1221,7 +1218,6 @@ async fn only_one_vpn_carries_everything() {
         rules: vec![],
         vpns: both.to_vec(),
         notifications: true,
-        tailscale_on_demand: true,
     };
     assert!(matches!(
         rig.daemon.send(document).await,
@@ -1251,209 +1247,9 @@ async fn the_tunnel_never_carries_itself() {
     assert!(office_view(&rig).carries_all);
 }
 
-fn home() -> TsProfileId {
-    TsProfileId("home".into())
-}
-
-/// A daemon with Tailscale off, and one rule for the account that is not active.
-async fn with_home_rule() -> Rig {
-    let fake = Fake::new().with_tailscale();
-    fake.world().tailscale.as_mut().unwrap().state = TsState::Stopped;
-    fake.world().tailscale_settles_in = Duration::from_millis(500);
-    let mut config = config(&[], &["office"]);
-    let target = "app.example.org".parse().unwrap();
-    config
-        .rules
-        .add(target, home(), &LocalNet::default())
-        .unwrap();
-    Rig::with(fake, config, tempfile::tempdir().unwrap()).await
-}
-
-/// What a program does: it asks for the name, and gets the address.
-async fn open(rig: &Rig) -> Duration {
-    let start = tokio::time::Instant::now();
-    let rule = rig.snapshot().rules[0].id;
-    let answer = async {
-        rig.daemon.policy().wanted(rule).await;
-        rig.learn(0, [100, 64, 0, 9]).await;
-    };
-    // The responder waits no longer than this.
-    let _ = tokio::time::timeout(Duration::from_secs(3), answer).await;
-    start.elapsed()
-}
-
-fn cause(rig: &Rig) -> Cause {
-    rig.rule(0).cause.unwrap()
-}
-
-#[tokio::test(start_paused = true)]
-async fn opening_a_destination_turns_tailscale_on_with_its_account() {
-    let mut rig = with_home_rule().await;
-    assert_eq!(rig.state(0), RuleState::Standby);
-    assert_eq!(cause(&rig), Cause::TailscaleOff);
-    assert!(rig.fake.world().domains.contains("app.example.org"));
-    open(&rig).await;
-    // When the program gets its answer, the way is ready.
-    assert_eq!(rig.state(0), RuleState::ViaTailscale);
-    assert_eq!(rig.fake.world().count("tailscale switch home"), 1);
-    assert_eq!(rig.fake.world().count("tailscale up"), 1);
-    let on = Notice::TailscaleOn {
-        account: "HOME".into(),
-        destination: "app.example.org".into(),
-    };
-    assert_eq!(rig.notices(), [on]);
-    let history = rig.daemon.history().await;
-    assert_eq!(
-        (history[0].origin, history[0].action.as_str()),
-        (Origin::OnDemand, "tailscale-connect")
-    );
-    assert_eq!(rig.routes(), [DNS]);
-
-    // From then on there is nothing to do, nor to wait for.
-    assert_eq!(open(&rig).await, Duration::ZERO);
-    assert_eq!(rig.fake.world().count("tailscale up"), 1);
-    assert_eq!(rig.notices(), []);
-    let check = rig.daemon.check("100.64.0.9").await.unwrap();
-    assert_eq!(check.path, Path::Tailscale);
-}
-
-#[tokio::test(start_paused = true)]
-async fn several_programs_turn_it_on_once() {
-    let rig = with_home_rule().await;
-    tokio::join!(open(&rig), open(&rig), open(&rig));
-    assert_eq!(rig.fake.world().count("tailscale up"), 1);
-}
-
-#[tokio::test(start_paused = true)]
-async fn another_account_in_use_is_never_cut() {
-    let mut rig = with_home_rule().await;
-    rig.fake.world().tailscale.as_mut().unwrap().state = TsState::Running;
-    // The daemon does not know yet, and finds out just before switching.
-    open(&rig).await;
-    let needed = Notice::TailscaleNeeded {
-        account: "HOME".into(),
-        profile: home(),
-        destination: "app.example.org".into(),
-        in_use: Some("WORK".into()),
-    };
-    assert_eq!(rig.notices(), std::slice::from_ref(&needed));
-    let other = Cause::OtherAccount {
-        wanted: "HOME".into(),
-        in_use: "WORK".into(),
-    };
-    assert_eq!((rig.state(0), cause(&rig)), (RuleState::Standby, other));
-    assert_eq!(rig.fake.world().count("tailscale switch home"), 0);
-    // A page that insists does not repeat the notice, for a while.
-    open(&rig).await;
-    assert_eq!(rig.notices(), []);
-    rig.wait(301).await;
-    assert_eq!(open(&rig).await, Duration::ZERO);
-    assert_eq!(rig.notices(), [needed]);
-
-    // The button of the notice. It is risky, so it has to be confirmed.
-    let connect = Command::ConnectTailscale(home());
-    let refused = rig.daemon.request(request(connect.clone())).await;
-    assert!(matches!(refused, Err(CommandError::NeedsConfirmation(_))));
-    assert!(rig.send(connect).await.changed);
-    rig.wait(2).await;
-    assert_eq!(rig.state(0), RuleState::ViaTailscale);
-}
-
-#[tokio::test(start_paused = true)]
-async fn turned_off_by_hand_it_stays_off_for_a_while() {
-    let mut rig = with_home_rule().await;
-    open(&rig).await;
-    rig.send(Command::SetTailscaleOn(false)).await;
-    rig.notices();
-    open(&rig).await;
-    assert_eq!(rig.state(0), RuleState::Standby);
-    assert!(matches!(
-        &rig.notices()[..],
-        [Notice::TailscaleNeeded { in_use: None, .. }]
-    ));
-    rig.wait(301).await;
-    open(&rig).await;
-    assert_eq!(rig.state(0), RuleState::ViaTailscale);
-}
-
-#[tokio::test(start_paused = true)]
-async fn it_only_asks_when_the_user_prefers_so() {
-    let mut rig = with_home_rule().await;
-    assert!(rig.send(Command::SetTailscaleOnDemand(false)).await.changed);
-    open(&rig).await;
-    assert_eq!(rig.fake.world().count("tailscale up"), 0);
-    assert!(matches!(
-        &rig.notices()[..],
-        [Notice::TailscaleNeeded { .. }]
-    ));
-    let saved = Config::load(&rig.dir.path().join("config.toml")).unwrap();
-    assert!(!saved.tailscale_on_demand);
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_address_the_account_does_not_reach_is_said_so() {
-    let rig = with_home_rule().await;
-    rig.fake.world().reaches.clear();
-    open(&rig).await;
-    assert_eq!(rig.state(0), RuleState::Pending);
-    rig.wait(25).await;
-    let address = [100, 64, 0, 9].into();
-    assert_eq!(
-        (rig.state(0), cause(&rig)),
-        (RuleState::Error, Cause::OutOfReach { address })
-    );
-    // The device comes back, and nobody has to do anything.
-    rig.fake
-        .world()
-        .reaches
-        .insert("home".into(), vec![address]);
-    rig.wait(16).await;
-    assert_eq!(rig.state(0), RuleState::ViaTailscale);
-}
-
-#[tokio::test(start_paused = true)]
-async fn rules_for_tailscale_need_one_of_its_profiles() {
-    let rig = with_home_rule().await;
-    let add = |target: &str, id: &str| Command::AddRule {
-        target: target.into(),
-        via: TsProfileId(id.into()).into(),
-    };
-    let unknown = rig.daemon.send(add("a.example.org", "nope")).await;
-    assert_eq!(unknown, Err(CommandError::UnknownProfile));
-    let one = rig.send(add("100.64.0.9", "home")).await;
-    assert_eq!(one.warnings, [Warning::NotOnDemand]);
-    assert!(!rig.send(add("app.example.org", "home")).await.changed);
-    // With a VPN, such a name explains what to do instead.
-    rig.add("other.example.org").await;
-    rig.learn(2, [100, 64, 0, 9]).await;
-    assert_eq!(rig.rule(2).cause, Some(Cause::TailscaleAddress));
-    // The account is removed from Tailscale.
-    rig.fake.world().tailscale.as_mut().unwrap().profiles.pop();
-    rig.wait(16).await;
-    assert_eq!(
-        (rig.state(0), cause(&rig)),
-        (RuleState::Error, Cause::ProfileMissing)
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn names_of_the_account_are_asked_to_tailscale() {
-    let rig = with_home_rule().await;
-    let name = "app.example.org".parse().unwrap();
-    let upstream = |rig: &Rig| match rig.daemon.policy().classify(&name) {
-        Route::Tailscale { upstream, .. } => upstream,
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(upstream(&rig), None);
-    rig.fake.world().tailscale.as_mut().unwrap().dns_suffixes =
-        vec!["example.org".parse().unwrap()];
-    open(&rig).await;
-    assert_eq!(upstream(&rig).unwrap().interface, "tailscale0");
-}
-
 #[tokio::test(start_paused = true)]
 async fn profiles_with_the_same_name_are_told_apart_by_their_network() {
-    let rig = with_home_rule().await;
+    let rig = with_tailscale(&[]).await;
     let set = |tailnet: &str| {
         let mut world = rig.fake.world();
         let status = world.tailscale.as_mut().unwrap();
@@ -1508,4 +1304,40 @@ async fn changes_can_be_forgotten_and_old_ones_are() {
         .map(|c| c.detail)
         .collect();
     assert_eq!(kept, ["1", "29"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_a_newer_version_wrote_does_not_spoil_the_state() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let change = serde_json::json!({
+        "at": now.as_secs(), "origin": "from-the-future", "action": "new", "detail": "x"
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let state = serde_json::json!({ "history": [change], "new": 1 });
+    fs::write(dir.path().join("state.json"), state.to_string()).unwrap();
+    let rig = Rig::with(Fake::new(), config(&[], &[]), dir).await;
+    assert_eq!(rig.daemon.history().await[0].origin, Origin::Other);
+}
+
+#[tokio::test(start_paused = true)]
+async fn changing_profile_while_tailscale_is_on_keeps_it_on() {
+    let rig = with_tailscale(&[]).await;
+    rig.fake.world().remembered_off = vec!["home".into(), "work".into()];
+    rig.send(switch_to("home")).await;
+    assert_eq!(rig.snapshot().tailscale.unwrap().state, TsState::Running);
+    // And off if it was off.
+    rig.send(Command::SetTailscaleOn(false)).await;
+    rig.send(switch_to("work")).await;
+    assert_eq!(rig.snapshot().tailscale.unwrap().state, TsState::Stopped);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_only_tailscale_reaches_says_so_while_it_is_off() {
+    let rig = with_tailscale(&[("app.example.org", "office")]).await;
+    rig.learn(0, [100, 64, 0, 9]).await;
+    assert_eq!(rig.rule(0).cause, Some(Cause::Tailscale));
+    rig.send(Command::SetTailscaleOn(false)).await;
+    assert_eq!(rig.rule(0).cause, Some(Cause::TailscaleAddress));
 }

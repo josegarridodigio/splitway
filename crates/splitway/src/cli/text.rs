@@ -36,20 +36,7 @@ pub(super) fn rules_text(status: &Status) -> String {
         return "No rules yet. Add one with `splitway rule add build.example.com`.".to_owned();
     }
     let rows = status.rules.iter().map(|rule| {
-        let vpn = status
-            .vpns
-            .iter()
-            .find(|vpn| Some(&vpn.id) == rule.vpn.as_ref());
-        let via = rule.tailscale.as_ref().map(|id| {
-            let profiles = status
-                .tailscale
-                .iter()
-                .flat_map(|tailscale| &tailscale.profiles);
-            let mut label = profiles
-                .filter(|profile| profile.id == *id)
-                .map(|profile| &profile.label);
-            format!("Tailscale · {}", label.next().unwrap_or(id))
-        });
+        let vpn = status.vpns.iter().find(|vpn| vpn.id == rule.vpn);
         let addresses = match &rule.addresses[..] {
             [] => String::new(),
             [one] => one.to_string(),
@@ -58,11 +45,11 @@ pub(super) fn rules_text(status: &Status) -> String {
         let state = rule.detail.as_ref().map_or(name(rule.state), |detail| {
             format!("{}: {detail}", name(rule.state))
         });
-        let via = via.unwrap_or_else(|| vpn.map_or("missing VPN", |vpn| &vpn.name).to_owned());
+        let vpn = vpn.map_or("missing VPN", |vpn| &vpn.name).to_owned();
         vec![
             rule.id.to_string(),
             rule.target.clone(),
-            via,
+            vpn,
             addresses,
             state,
         ]

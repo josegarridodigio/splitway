@@ -14,14 +14,9 @@ class GeneralPage extends DaemonPage {
         const group = new Adw.PreferencesGroup();
         this.notifications = new Follower(new Adw.SwitchRow({
             title: _('Notifications'),
-            subtitle: _('When a VPN drops, and when a destination needs Tailscale'),
+            subtitle: _('When a VPN drops and when it is back'),
         }), on => this._setNotifications(on));
         group.add(this.notifications.row);
-        this._onDemand = new Follower(new Adw.SwitchRow({
-            title: _('Turn on Tailscale when it is needed'),
-            subtitle: _('On opening a destination that uses it, unless another account is in use'),
-        }), on => this._setOnDemand(on));
-        group.add(this._onDemand.row);
         this._autostart = new Follower(new Adw.SwitchRow({
             title: _('Start with the session'),
             subtitle: _('Without it, every destination goes out directly'),
@@ -33,13 +28,6 @@ class GeneralPage extends DaemonPage {
 
     update(status) {
         this.notifications.follow(status.notifications);
-        this._onDemand.follow(status.tailscale_on_demand);
-        this._onDemand.row.visible = !!status.tailscale;
-    }
-
-    async _setOnDemand(on) {
-        if (!await this.context.attempt(() => this.context.client.setTailscaleOnDemand(on)))
-            this._onDemand.follow(!on);
     }
 
     async _setNotifications(on) {

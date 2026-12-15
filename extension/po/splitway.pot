@@ -30,6 +30,10 @@ msgstr ""
 msgid "Add through %s"
 msgstr ""
 
+#: lib/adder.js
+msgid "Added. It overlaps your local network, which keeps its own addresses"
+msgstr ""
+
 #: lib/format.js lib/menu.js lib/prefs/common.js
 msgid "Splitway is not running"
 msgstr ""
@@ -76,34 +80,7 @@ msgid "Its VPN no longer exists"
 msgstr ""
 
 #: lib/format.js
-msgid "Only Tailscale reaches it: add it with an account of Tailscale"
-msgstr ""
-
-#: lib/format.js
-msgid "Tailscale is not installed"
-msgstr ""
-
-#: lib/format.js
-msgid "Its Tailscale profile no longer exists"
-msgstr ""
-
-#: lib/format.js
-msgid "Log in from Tailscale"
-msgstr ""
-
-#: lib/format.js
-msgctxt "Tailscale"
-msgid "Off"
-msgstr ""
-
-#: lib/format.js
-#, javascript-format
-msgid "In use: %s"
-msgstr ""
-
-#: lib/format.js
-#, javascript-format
-msgid "This account does not reach %s"
+msgid "Not needed: turn on Tailscale to reach it"
 msgstr ""
 
 #: lib/format.js
@@ -123,15 +100,6 @@ msgstr ""
 #: lib/format.js
 #, javascript-format
 msgid "%s has no route"
-msgstr ""
-
-#: lib/format.js
-msgid ""
-"Added. Using the address does not turn Tailscale on: for that, add its name"
-msgstr ""
-
-#: lib/format.js
-msgid "Added. It overlaps your local network, which keeps its own addresses"
 msgstr ""
 
 #: lib/format.js
@@ -209,6 +177,10 @@ msgid "Disconnected"
 msgstr ""
 
 #: lib/format.js
+msgid "Log in from Tailscale"
+msgstr ""
+
+#: lib/format.js
 msgctxt "Tailscale"
 msgid "Connected"
 msgstr ""
@@ -222,16 +194,11 @@ msgid "That destination has to stay on the local network"
 msgstr ""
 
 #: lib/format.js
-msgid ""
-"Only Tailscale reaches that destination: choose one of its accounts below"
+msgid "No need to add it: it works while Tailscale is on"
 msgstr ""
 
 #: lib/format.js
-msgid "With Tailscale, write a name or a single address"
-msgstr ""
-
-#: lib/format.js
-msgid "That destination is already in the list, with another way out"
+msgid "That destination is already in the list, for another VPN"
 msgstr ""
 
 #: lib/format.js
@@ -333,19 +300,6 @@ msgid "Only the chosen destinations through %s"
 msgstr ""
 
 #: lib/format.js
-#, javascript-format
-msgid "Turned on Tailscale with %s"
-msgstr ""
-
-#: lib/format.js
-msgid "Tailscale turns on when it is needed"
-msgstr ""
-
-#: lib/format.js
-msgid "Tailscale no longer turns on by itself"
-msgstr ""
-
-#: lib/format.js
 msgid "Turned on notifications"
 msgstr ""
 
@@ -384,10 +338,6 @@ msgstr ""
 
 #: lib/format.js
 msgid "The network menu"
-msgstr ""
-
-#: lib/format.js
-msgid "Splitway, on opening a destination"
 msgstr ""
 
 #: lib/format.js
@@ -441,38 +391,6 @@ msgstr ""
 msgid ""
 "You turned it on from the system menu. Splitway can go back to the chosen "
 "destinations."
-msgstr ""
-
-#: lib/format.js
-msgid "Tailscale is on"
-msgstr ""
-
-#: lib/format.js
-#, javascript-format
-msgid "%s goes through %s."
-msgstr ""
-
-#: lib/format.js
-#, javascript-format
-msgid "%s needs Tailscale"
-msgstr ""
-
-#: lib/format.js
-#, javascript-format
-msgid "It works with %s. Changing cuts the connections of %s."
-msgstr ""
-
-#: lib/format.js
-#, javascript-format
-msgid "It works with %s."
-msgstr ""
-
-#: lib/format.js lib/menu.js
-msgid "Change"
-msgstr ""
-
-#: lib/format.js
-msgid "Turn on"
 msgstr ""
 
 #: lib/format.js
@@ -538,6 +456,10 @@ msgstr ""
 msgid "Every connection of the current Tailscale profile will be cut."
 msgstr ""
 
+#: lib/menu.js
+msgid "Change"
+msgstr ""
+
 #: lib/menu.js lib/prefs/common.js
 msgid "Cancel"
 msgstr ""
@@ -600,7 +522,7 @@ msgid "Through"
 msgstr ""
 
 #: lib/prefs/destinations.js
-msgid "Chosen destinations"
+msgid "Destinations that use a VPN"
 msgstr ""
 
 #: lib/prefs/destinations.js
@@ -667,15 +589,7 @@ msgid "Notifications"
 msgstr ""
 
 #: lib/prefs/general.js
-msgid "When a VPN drops, and when a destination needs Tailscale"
-msgstr ""
-
-#: lib/prefs/general.js
-msgid "Turn on Tailscale when it is needed"
-msgstr ""
-
-#: lib/prefs/general.js
-msgid "On opening a destination that uses it, unless another account is in use"
+msgid "When a VPN drops and when it is back"
 msgstr ""
 
 #: lib/prefs/general.js

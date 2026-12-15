@@ -50,10 +50,9 @@ for scenario in full fresh prefs; do
             "$DEMO" $arguments >"$SPLITWAY_TEST_OUT/demo.log" 2>&1 &
             demo=$!
             (
-                # What the driver cannot do from inside: make the VPN drop, open a destination, stop the daemon.
+                # What the driver cannot do from inside: make the VPN drop, stop the daemon.
                 while kill -0 $demo 2>/dev/null; do
                     [ -e "$SPLITWAY_TEST_OUT/drop" ] && rm "$SPLITWAY_TEST_OUT/drop" && kill -USR1 $demo
-                    [ -e "$SPLITWAY_TEST_OUT/open" ] && rm "$SPLITWAY_TEST_OUT/open" && kill -USR2 $demo
                     [ -e "$SPLITWAY_TEST_OUT/stop" ] && kill $demo
                     sleep 0.2
                 done

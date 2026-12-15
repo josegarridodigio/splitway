@@ -32,9 +32,8 @@ sites, and the rest goes out through your own connection.
   own menu means everything too, as always.
 - **When the VPN drops**, its destinations go out directly and you are told. A
   VPN that is connected but does not answer counts as down. It reconnects.
-- **With Tailscale too.** A destination can use one of your Tailscale accounts.
-  Opening it turns Tailscale on; if another account is in use, you are asked
-  first. Its state and profiles are in the same menu.
+- **Beside Tailscale.** Its state and profiles are in the same menu, and you see
+  which of your destinations it takes first.
 - **Ready for AI agents.** A command line with JSON and an MCP server do all the
   menu does. What can cut your connection needs a confirmation.
 
@@ -99,8 +98,9 @@ only shows what the daemon says. More in
 - Programs with their own encrypted DNS do not show their names to Splitway.
   Wildcards miss them, and exact domains work if both get the same address.
 - A connection that is already open may have to reconnect when its route changes.
-- Tailscale uses one account at a time and only reaches its own devices and what
-  they share. WireGuard connections are not supported yet.
+- Sending chosen destinations through Tailscale is not supported, and neither is
+  WireGuard. Splitway manages NetworkManager's VPN profiles, and OpenVPN is the
+  one it is tested with.
 
 Something does not work? See [docs/troubleshooting.md](docs/troubleshooting.md).
 

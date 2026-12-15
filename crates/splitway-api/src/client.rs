@@ -29,11 +29,6 @@ pub enum Call {
         target: String,
         vpn: String,
     },
-    /// The profile is given by its id or its label.
-    AddTailscaleRule {
-        target: String,
-        profile: String,
-    },
     RemoveRule(u64),
     UndoRemove,
     SetRuleEnabled(u64, bool),
@@ -48,9 +43,6 @@ pub enum Call {
     SetNotifications(bool),
     SetTailscaleOn(bool),
     SwitchTailscale(String),
-    /// Turns Tailscale on with this profile.
-    ConnectTailscale(String),
-    SetTailscaleOnDemand(bool),
     ApplyConfig(ConfigDocument),
 }
 
@@ -137,9 +129,6 @@ impl Client {
         ]);
         match call {
             Call::AddRule { target, vpn } => self.call("AddRule", &(target, vpn, o)).await,
-            Call::AddTailscaleRule { target, profile } => {
-                self.call("AddTailscaleRule", &(target, profile, o)).await
-            }
             Call::RemoveRule(id) => self.call("RemoveRule", &(id, o)).await,
             Call::UndoRemove => self.call("UndoRemove", &(o,)).await,
             Call::SetRuleEnabled(id, on) => self.call("SetRuleEnabled", &(id, on, o)).await,
@@ -160,8 +149,6 @@ impl Client {
             Call::SetNotifications(on) => self.call("SetNotifications", &(on, o)).await,
             Call::SetTailscaleOn(on) => self.call("SetTailscaleOn", &(on, o)).await,
             Call::SwitchTailscale(id) => self.call("SwitchTailscale", &(id, o)).await,
-            Call::ConnectTailscale(id) => self.call("ConnectTailscale", &(id, o)).await,
-            Call::SetTailscaleOnDemand(on) => self.call("SetTailscaleOnDemand", &(on, o)).await,
             Call::ApplyConfig(document) => {
                 let document = serde_json::to_string(&document).map_err(internal)?;
                 self.call("ApplyConfig", &(document, o)).await
