@@ -440,3 +440,18 @@ async fn the_dns_tun_can_answer_for_everything_and_go_back() {
     nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
     assert_eq!(search(), value(vec!["~example.com"]));
 }
+
+#[tokio::test]
+async fn the_end_of_a_vpn_that_was_already_up_is_recognised() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().office_is(5, false);
+    let mut events = nm.events().await.unwrap();
+    // NetworkManager drops the object before the signal arrives.
+    fake.world().set("ActiveConnection/2", "Uuid", value(""));
+    fake.vpn_state_signal(7, 2).await;
+    let stopped = NmEvent::VpnStopped {
+        vpn: office(),
+        by_user: true,
+    };
+    assert_eq!(next(&mut events).await, stopped);
+}

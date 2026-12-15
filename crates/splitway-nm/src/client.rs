@@ -450,7 +450,8 @@ impl Network for NetworkManager {
             .build()?;
         let subscribe = |rule| MessageStream::for_match_rule(rule, &self.bus.0, None);
         let messages = stream::select(subscribe(changes).await?, subscribe(owners).await?);
-        let state = (messages, self.clone(), HashMap::new());
+        // After subscribing, so that nothing ends unseen in between.
+        let state = (messages, self.clone(), self.active_ids().await?);
         let events = stream::unfold(state, |(mut messages, nm, mut known)| async move {
             loop {
                 let Ok(message) = messages.next().await? else {
@@ -466,6 +467,18 @@ impl Network for NetworkManager {
 }
 
 impl NetworkManager {
+    /// Which profile each active connection comes from.
+    async fn active_ids(&self) -> Result<HashMap<String, VpnId>, NmError> {
+        let mut ids = HashMap::new();
+        for path in self.list(ROOT, NM, "ActiveConnections").await? {
+            let uuid: Option<String> = self.bus.get(path.as_str(), ACTIVE, "Uuid").await?;
+            if let Some(uuid) = uuid {
+                ids.insert(path.to_string(), VpnId(uuid));
+            }
+        }
+        Ok(ids)
+    }
+
     /// Translates a signal. `known` remembers which VPN each object is, since
     /// the object can be gone when the signal about its end is read.
     async fn event(
@@ -478,7 +491,7 @@ impl NetworkManager {
         match header.member()?.as_str() {
             "NameOwnerChanged" => {
                 let (_, _, new): (String, String, String) = message.body().deserialize().ok()?;
-                known.clear();
+                *known = self.active_ids().await.unwrap_or_default();
                 (!new.is_empty()).then_some(NmEvent::Restarted)
             }
             "VpnStateChanged" => {
