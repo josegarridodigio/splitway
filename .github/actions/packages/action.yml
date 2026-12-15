@@ -13,12 +13,19 @@ runs:
         NAMES: ${{ inputs.names }}
       run: |
         sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
-        # Servers fail at times. The last attempt says why.
+        # Servers fail at times, or just stop sending. Only the download is cut
+        # short: that leaves nothing half installed.
+        download() {
+          sudo timeout 60 apt-get -o Acquire::http::Timeout=20 update -qq &&
+            sudo timeout 240 apt-get -o Acquire::http::Timeout=20 install -y -qq --no-install-recommends --download-only "$@"
+        }
         for attempt in 1 2 3; do
           # shellcheck disable=SC2086 # One word for each package.
-          if sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $NAMES; then
+          if download $NAMES; then
+            sudo apt-get install -y -qq --no-install-recommends --no-download $NAMES
             exit 0
           fi
+          echo "attempt $attempt failed"
           sleep $((attempt * 10))
         done
         exit 1
