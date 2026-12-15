@@ -98,6 +98,26 @@ export default class Driver extends Extension {
         check(`nothing moves when ${what}: ${[...moved].slice(0, 4).join(' ; ')}`, moved.size === 0);
     }
 
+    /** Opens and closes a list, and fails if what is under it ever jumps instead of following its edge. */
+    async _glides(what, list, below) {
+        const top = () => below.get_transformed_position()[1];
+        const edge = () => list.menu.actor.visible ? list.menu.actor.allocation.get_height() : 0;
+        const closed = top();
+        for (const open of [true, false]) {
+            const steps = [];
+            const id = global.stage.connect('after-paint', () => steps.push([top() - closed, edge()]));
+            list.setSubmenuShown(open);
+            await sleep(600);
+            global.stage.disconnect(id);
+            const name = `${what} ${open ? 'opens' : 'closes'}`;
+            const heights = new Set(steps.map(([, height]) => Math.round(height)));
+            check(`it is animated when ${name}: ${[...heights]}`, heights.size > 3);
+            const jumps = steps.filter(([moved, height]) => Math.abs(moved - height) > 1);
+            check(`nothing jumps when ${name}: ${jumps.slice(0, 6).map(step => step.map(Math.round).join(' for '))}`,
+                jumps.length === 0);
+        }
+    }
+
     /** Fails if a switch goes back and forth instead of straight to where it was sent. */
     async _straight(what, item, action) {
         const seen = [];
@@ -171,6 +191,9 @@ export default class Driver extends Extension {
         await this._shot('vpn-off');
         await this._still('the VPN comes back', fixed, () => this._straight('it is turned on', vpn, () => vpn.activate()));
         await until('the VPN to come back', () => client.status.vpns.find(v => v.managed).health === 'healthy');
+
+        await this._glides('the list of traffic', traffic, rows()[0]);
+        await this._glides('the list of profiles', indicator._profiles, indicator.menu._getMenuItems().at(-1));
 
         // All traffic, and back.
         traffic.setSubmenuShown(true);

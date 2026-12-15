@@ -23,3 +23,9 @@
 .splitway-switch {
   min-height: 2.2em;
 }
+
+/* The theme leaves a margin under an open list, and the animation of the shell
+   counts it twice: everything below would jump when it opens and closes. */
+.splitway-menu .popup-sub-menu {
+  margin-bottom: 0;
+}
