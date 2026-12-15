@@ -1910,7 +1910,7 @@ dependencies = [
 
 [[package]]
 name = "splitway"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "clap",
@@ -1940,7 +1940,7 @@ dependencies = [
 
 [[package]]
 name = "splitway-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "schemars",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "splitway-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "idna",
  "ipnet",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "splitway-dns"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "hickory-proto",
@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "splitway-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "rmcp",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "splitway-nm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -2010,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "splitway-tailscale"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "ipnet",
