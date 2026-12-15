@@ -83,6 +83,31 @@ export default class Driver extends Extension {
         await until('the menu', () => this._indicator.menu.isOpen);
     }
 
+    /** Does something and fails if any of these actors moves or changes size in any frame. */
+    async _still(what, actors, action, ms = 1000) {
+        const place = actor => [...actor.get_transformed_position(), ...actor.get_transformed_size()].map(Math.round).join();
+        const before = actors.map(place);
+        const moved = new Set();
+        const id = global.stage.connect('after-paint', () => actors.forEach((actor, i) => {
+            if (place(actor) !== before[i])
+                moved.add(`${actor.accessible_name || actor.label?.text || i}: ${before[i]} -> ${place(actor)}`);
+        }));
+        await action();
+        await sleep(ms);
+        global.stage.disconnect(id);
+        check(`nothing moves when ${what}: ${[...moved].slice(0, 4).join(' ; ')}`, moved.size === 0);
+    }
+
+    /** Fails if a switch goes back and forth instead of straight to where it was sent. */
+    async _straight(what, item, action) {
+        const seen = [];
+        const id = item.connect('notify::state', () => seen.push(item.state));
+        await action();
+        await sleep(1200);
+        item.disconnect(id);
+        check(`the switch goes straight when ${what}: ${seen}`, seen.length === 1);
+    }
+
     async _full() {
         await this._open();
         let indicator = this._indicator;
@@ -92,7 +117,7 @@ export default class Driver extends Extension {
         check('a row for each rule', rows().length === 5);
         check('a switch for the VPN', indicator._vpns.size === 1);
         check('names for screen readers', rows().every(row => row.accessible_name.includes(row.label.text)));
-        check('addresses are counted', rows()[1]._addresses.text.startsWith('3 '));
+        check('addresses are counted', rows()[1]._state.text.includes('· 3 '));
         await this._shot('menu');
 
         // By keyboard: write a destination and press Enter.
@@ -125,14 +150,26 @@ export default class Driver extends Extension {
         check('it is back in its place', order[1] === '*.example.com');
         check('undo is gone', !indicator._undo.visible);
 
+        // Nothing else moves when a list opens or closes.
+        await sleep(400);
+        const above = [...indicator._vpns.values(), ...rows(), ...rows().map(row => row.label), indicator._adder._entry,
+            indicator._tailscaleSwitch, indicator._profiles.label];
+        await this._still('a list opens', above, () => indicator._profiles.setSubmenuShown(true));
+        // News while it is open must not close it.
+        const option = indicator._profiles.menu._getMenuItems()[0];
+        client.emit('changed');
+        check('an open list stays as it is', indicator._profiles.menu.isOpen && option === indicator._profiles.menu._getMenuItems()[0]);
+        await this._still('a list closes', above, () => indicator._profiles.setSubmenuShown(false));
+
         // Turning the VPN off and on.
         const vpn = [...indicator._vpns.values()][0];
-        vpn.activate();
+        const fixed = [...rows(), indicator._adder._entry, indicator._tailscaleSwitch, indicator._profiles, indicator.menu.actor];
+        await this._still('the VPN goes off', fixed, () => this._straight('it is turned off', vpn, () => vpn.activate()));
         await until('the VPN to go off', () => client.status.vpns.find(v => v.managed).health === 'off');
         check('the menu stays open', indicator.menu.isOpen);
-        check('rules say they go directly', rows()[0]._state.text === indicator._t.gettext('Direct'));
+        check('rules say they go directly', rows()[0]._state.text.startsWith(indicator._t.gettext('Direct')));
         await this._shot('vpn-off');
-        vpn.activate();
+        await this._still('the VPN comes back', fixed, () => this._straight('it is turned on', vpn, () => vpn.activate()));
         await until('the VPN to come back', () => client.status.vpns.find(v => v.managed).health === 'healthy');
 
         // Changing the Tailscale profile asks first.
@@ -146,7 +183,7 @@ export default class Driver extends Extension {
         this._key(Clutter.KEY_Escape);
         await until('the question to close', () => !indicator._dialog);
         check('cancelling changes nothing', active() === 'WORK');
-        indicator._switchProfile(client.status.tailscale.profiles.find(p => p.label === 'HOME'));
+        indicator._switchProfile(client.status.tailscale.profiles.find(p => p.label === 'HOME').id);
         await until('the question again', () => indicator._dialog);
         await sleep(400);
         this._key(Clutter.KEY_Return);

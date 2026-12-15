@@ -344,6 +344,7 @@ pub fn status(snapshot: &Snapshot) -> Status {
         health: match vpn.health {
             daemon::VpnHealth::Off => VpnHealth::Off,
             daemon::VpnHealth::Connecting => VpnHealth::Connecting,
+            daemon::VpnHealth::Disconnecting => VpnHealth::Disconnecting,
             daemon::VpnHealth::NeedsAuth => VpnHealth::NeedsAuth,
             daemon::VpnHealth::Healthy => VpnHealth::Healthy,
             daemon::VpnHealth::Unresponsive => VpnHealth::Unresponsive,
@@ -372,6 +373,7 @@ fn tailscale(status: &TsStatus) -> Tailscale {
     Tailscale {
         state: match status.state {
             TsState::Stopped => TailscaleState::Stopped,
+            TsState::Stopping => TailscaleState::Stopping,
             TsState::NeedsLogin => TailscaleState::NeedsLogin,
             TsState::Starting => TailscaleState::Starting,
             TsState::Running => TailscaleState::Running,

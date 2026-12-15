@@ -1020,3 +1020,47 @@ async fn a_dns_device_that_vanishes_is_made_again() {
     rig.settle().await;
     assert_eq!(rig.fake.world().domains.len(), 1);
 }
+
+/// Every health the menu would see of the office VPN, from now on.
+fn watch_health(rig: &Rig) -> std::sync::Arc<std::sync::Mutex<Vec<VpnHealth>>> {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![rig.health()]));
+    let (mut snapshots, log) = (rig.daemon.snapshot(), seen.clone());
+    tokio::spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let health = snapshots
+                .borrow()
+                .vpns
+                .iter()
+                .find(|v| v.id == office())
+                .unwrap()
+                .health;
+            let mut log = log.lock().unwrap();
+            if log.last() != Some(&health) {
+                log.push(health);
+            }
+        }
+    });
+    seen
+}
+
+#[tokio::test(start_paused = true)]
+async fn turning_a_vpn_off_and_on_never_looks_undone() {
+    let rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    rig.fake.world().slow_to_leave = true;
+    let seen = watch_health(&rig);
+    rig.send(Command::SetVpnOn(office(), false)).await;
+    assert_eq!(rig.health(), VpnHealth::Disconnecting);
+    rig.wait(3).await;
+    rig.send(Command::SetVpnOn(office(), true)).await;
+    assert_ne!(rig.health(), VpnHealth::Off);
+    rig.wait(3).await;
+    let seen = seen.lock().unwrap().clone();
+    let expected = [
+        VpnHealth::Healthy,
+        VpnHealth::Disconnecting,
+        VpnHealth::Off,
+        VpnHealth::Connecting,
+        VpnHealth::Healthy,
+    ];
+    assert_eq!(seen, expected);
+}

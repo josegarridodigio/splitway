@@ -63,6 +63,7 @@ impl Engine {
                         vpn.retry_at = None;
                         vpn.auth_failed = false;
                         vpn.stopping = false;
+                        vpn.leaving = false;
                         vpn.connect_once = false;
                         vpn.wanted = true;
                         self.refresh_names_at = Instant::now();
@@ -82,6 +83,7 @@ impl Engine {
                 }
                 VpnState::Down => {
                     vpn.pushed.clear();
+                    vpn.leaving = false;
                     self.state.applied.remove(&profile.id);
                 }
                 VpnState::Connecting | VpnState::NeedsAuth => {}

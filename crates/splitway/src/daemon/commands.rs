@@ -490,6 +490,7 @@ impl Engine {
                 .map_err(|e| CommandError::Network(e.to_string()))?;
         }
         vpn.give_up();
+        vpn.leaving = vpn.state != VpnState::Down;
         Ok(())
     }
 

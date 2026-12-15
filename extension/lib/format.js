@@ -85,18 +85,25 @@ export function ruleState(rule, vpns, t) {
     return {label, icon, explanation};
 }
 
+/** Everything about a rule in one line, under its target. */
+export function ruleLine(rule, vpns, t) {
+    const {label, explanation} = ruleState(rule, vpns, t);
+    return [explanation ?? label, ruleSummary(rule, t)].filter(Boolean).join(' · ');
+}
+
 /** The state of a VPN, and whether its switch is on. */
 export function vpnState(vpn, t) {
     const {gettext: _} = t;
     const label = {
         'off': _('Disconnected'),
         'connecting': _('Connecting…'),
+        'disconnecting': _('Disconnecting…'),
         'needs-auth': _('Waiting for your password'),
         'healthy': _('Connected'),
         'unresponsive': _('Connected, but not answering'),
         'auth-failed': _('The password was rejected'),
     }[vpn.health] ?? vpn.health;
-    return {label, on: !['off', 'auth-failed'].includes(vpn.health)};
+    return {label, on: !['off', 'disconnecting', 'auth-failed'].includes(vpn.health)};
 }
 
 /** The state of Tailscale, and whether its switch is on. */
@@ -108,11 +115,12 @@ export function tailscaleState(tailscale, t) {
     }
     const label = {
         'stopped': pgettext('Tailscale', 'Disconnected'),
+        'stopping': _('Disconnecting…'),
         'needs-login': _('Log in from Tailscale'),
         'starting': _('Connecting…'),
         'running': pgettext('Tailscale', 'Connected'),
     }[tailscale.state] ?? tailscale.state;
-    return {label, on: tailscale.state !== 'stopped'};
+    return {label, on: !['stopped', 'stopping'].includes(tailscale.state)};
 }
 
 /** Every error of the daemon, by its name on the bus. */

@@ -133,6 +133,8 @@ pub struct Vpn {
 pub enum VpnHealth {
     Off,
     Connecting,
+    /// Asked to disconnect, and not down yet.
+    Disconnecting,
     NeedsAuth,
     Healthy,
     /// Connected, but nothing comes back through it.
@@ -157,6 +159,7 @@ pub struct Tailscale {
 #[serde(rename_all = "kebab-case")]
 pub enum TailscaleState {
     Stopped,
+    Stopping,
     NeedsLogin,
     Starting,
     Running,

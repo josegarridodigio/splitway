@@ -96,10 +96,14 @@ test('names are never taken as patterns', () => {
 
 test('switches follow the state', () => {
     const on = health => Format.vpnState(vpn(health), t).on;
-    equal(['off', 'connecting', 'needs-auth', 'healthy', 'unresponsive', 'auth-failed'].map(on),
-        [false, true, true, true, true, false]);
+    equal(['off', 'connecting', 'disconnecting', 'needs-auth', 'healthy', 'unresponsive', 'auth-failed'].map(on),
+        [false, true, false, true, true, true, false]);
     const tailscale = (state, exit_node = null) => Format.tailscaleState({state, exit_node}, t);
-    equal(tailscale('stopped').on, false);
+    equal([tailscale('stopped').on, tailscale('stopping').on], [false, false]);
+    const line = (...args) => Format.ruleLine(rule(...args), [vpn('off')], t);
+    equal(line('a.example.com', ['203.0.113.7']), 'Office · 203.0.113.7');
+    equal(line('a.example.com', ['203.0.113.7'], 'direct'), 'Direct · 203.0.113.7');
+    equal(line('203.0.113.0/24'), 'Office');
     equal(tailscale('running').label, 'Connected');
     equal(tailscale('running', 'server').label, 'All traffic goes through server');
 });

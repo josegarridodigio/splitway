@@ -2,12 +2,11 @@
 
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
-import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {ruleState, ruleSummary, targetText} from './format.js';
+import {ruleLine, ruleState, targetText} from './format.js';
 
 /** Secondary text: lighter, but with enough contrast to read. */
 export const DIM = 190;
@@ -22,22 +21,16 @@ const RuleItem = GObject.registerClass({
         this._icon = new St.Icon({style_class: 'popup-menu-icon'});
         this.add_child(this._icon);
 
+        // Always two lines, so that a change of state moves nothing else.
         const texts = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        const line = new St.BoxLayout({style_class: 'splitway-rule-line'});
-        this.label = new St.Label({x_expand: true});
-        this._addresses = new St.Label({opacity: DIM});
-        this._state = new St.Label({style_class: 'splitway-state'});
-        line.add_child(this.label);
-        line.add_child(this._addresses);
-        line.add_child(this._state);
-        this._explanation = new St.Label({style_class: 'splitway-explanation', opacity: DIM});
-        this._explanation.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
-        texts.add_child(line);
-        texts.add_child(this._explanation);
+        this.label = new St.Label();
+        this._state = new St.Label({style_class: 'splitway-state', opacity: DIM});
+        texts.add_child(this.label);
+        texts.add_child(this._state);
         this.add_child(texts);
 
         this._remove = new St.Button({
@@ -53,18 +46,12 @@ const RuleItem = GObject.registerClass({
     update(rule, vpns) {
         const {gettext: _} = this._t;
         const target = targetText(rule);
-        const {label, icon, explanation} = ruleState(rule, vpns, this._t);
-        const addresses = ruleSummary(rule, this._t);
+        const line = ruleLine(rule, vpns, this._t);
         this.label.text = target;
-        this._addresses.text = addresses;
-        this._addresses.visible = addresses !== '';
-        this._state.text = label;
-        this._icon.icon_name = icon;
-        this._explanation.text = explanation ?? '';
-        this._explanation.visible = !!explanation;
+        this._state.text = line;
+        this._icon.icon_name = ruleState(rule, vpns, this._t).icon;
         this._remove.accessible_name = _('Remove %s').replace('%s', () => target);
-        // Everything the row shows, in one sentence.
-        this.accessible_name = [target, addresses, label, explanation].filter(Boolean).join(', ');
+        this.accessible_name = `${target}, ${line}`;
     }
 
     vfunc_key_press_event(event) {

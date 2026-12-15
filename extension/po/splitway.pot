@@ -131,6 +131,10 @@ msgid "Connecting…"
 msgstr ""
 
 #: lib/format.js
+msgid "Disconnecting…"
+msgstr ""
+
+#: lib/format.js
 msgid "Waiting for your password"
 msgstr ""
 

@@ -6,16 +6,8 @@
   max-height: 22em;
 }
 
-.splitway-rule-line {
-  spacing: 0.8em;
-}
-
-.splitway-explanation {
-  font-size: 0.9em;
-}
-
 .splitway-state {
-  font-weight: bold;
+  font-size: 0.9em;
 }
 
 .splitway-remove {
@@ -24,4 +16,10 @@
 
 .splitway-adder {
   spacing: 0.5em;
+}
+
+/* Some characters come from another, taller font. The row is already high
+   enough for them, so that it does not grow when the text changes. */
+.splitway-switch {
+  min-height: 2.2em;
 }

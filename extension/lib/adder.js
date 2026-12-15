@@ -5,6 +5,7 @@ import St from 'gi://St';
 
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import {Choices} from './choices.js';
 import {errorText} from './format.js';
 import {Problem} from './problem.js';
 
@@ -46,7 +47,11 @@ export class Adder {
         this._problem = new Problem();
         this.section.addMenuItem(this._problem);
 
-        this._chooser = new PopupMenu.PopupSubMenuMenuItem('');
+        this._chooser = new Choices();
+        this._chooser.connect('chosen', (_item, id) => {
+            this._vpn = id;
+            this.update(this._client.status);
+        });
         this.section.addMenuItem(this._chooser);
     }
 
@@ -65,17 +70,7 @@ export class Adder {
         if (!chosen)
             return;
         this._chooser.label.text = _('Add through %s').replace('%s', () => chosen.name);
-        this._chooser.menu.removeAll();
-        for (const vpn of managed) {
-            const item = new PopupMenu.PopupMenuItem(vpn.name);
-            item.setOrnament(vpn === chosen ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
-            item.activate = () => {
-                this._vpn = vpn.id;
-                this._chooser.setSubmenuShown(false);
-                this.update({vpns});
-            };
-            this._chooser.menu.addMenuItem(item);
-        }
+        this._chooser.update(managed.map(({id, name}) => ({id, label: name})), this._vpn);
     }
 
     async _add() {

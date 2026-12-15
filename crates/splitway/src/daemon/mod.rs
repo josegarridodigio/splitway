@@ -130,6 +130,8 @@ pub enum RuleState {
 pub enum VpnHealth {
     Off,
     Connecting,
+    /// Asked to disconnect, and not down yet.
+    Disconnecting,
     NeedsAuth,
     Healthy,
     /// Connected, but nothing comes back through it.

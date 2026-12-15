@@ -128,10 +128,13 @@ impl Engine {
         note: Note,
         reply: Reply,
     ) {
-        if !matches!(action, Action::SetUp(false))
-            && let Some(status) = &mut self.tailscale.status
-        {
-            status.state = TsState::Starting;
+        if let Some(status) = &mut self.tailscale.status {
+            let turning_off = matches!(action, Action::SetUp(false));
+            status.state = if turning_off {
+                TsState::Stopping
+            } else {
+                TsState::Starting
+            };
         }
         self.ask_tailscale(Some((action, outcome, note, reply)));
         self.apply().await;
@@ -149,7 +152,7 @@ impl Engine {
         }
         match command {
             Command::SetTailscaleOn(on) => {
-                let is_on = status.state != TsState::Stopped;
+                let is_on = !matches!(status.state, TsState::Stopped | TsState::Stopping);
                 if is_on == *on {
                     return Ok(None);
                 }

@@ -49,6 +49,7 @@ pub enum OnConnect {
     RejectsPassword,
 }
 
+#[allow(clippy::struct_excessive_bools)] // Independent knobs for the tests.
 pub struct World {
     pub vpns: BTreeMap<String, Vpn>,
     pub routes: BTreeMap<String, BTreeSet<IpNet>>,
@@ -63,6 +64,8 @@ pub struct World {
     /// The kernel ignores our routes, as when another program outranks them.
     pub kernel_ignores_routes: bool,
     pub refuse_routes: bool,
+    /// Disconnecting takes a moment, as it really does.
+    pub slow_to_leave: bool,
     pub tailscale: Option<TsStatus>,
     /// What each Tailscale profile announces.
     pub announced: BTreeMap<String, Vec<IpNet>>,
@@ -176,6 +179,7 @@ impl Fake {
             locked: vec![],
             kernel_ignores_routes: false,
             refuse_routes: false,
+            slow_to_leave: false,
             tailscale: None,
             announced: BTreeMap::new(),
             tailscale_hangs: false,
@@ -264,7 +268,15 @@ impl Network for Fake {
     async fn disconnect(&self, vpn: &VpnId) -> Result<(), NmError> {
         let mut world = self.world();
         world.log(format!("disconnect {}", vpn.0));
-        world.down(&vpn.0, true);
+        if world.slow_to_leave {
+            let (fake, name) = (self.clone(), vpn.0.clone());
+            tokio::spawn(async move {
+                sleep(Duration::from_millis(700)).await;
+                fake.world().down(&name, true);
+            });
+        } else {
+            world.down(&vpn.0, true);
+        }
         Ok(())
     }
 

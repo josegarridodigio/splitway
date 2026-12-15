@@ -4,7 +4,7 @@ import Adw from 'gi://Adw';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
-import {ruleState, ruleSummary, targetText} from '../format.js';
+import {ruleLine, ruleState, targetText} from '../format.js';
 import {DaemonPage, Follower, Rows, boxedList} from './common.js';
 
 export const DestinationsPage = GObject.registerClass(
@@ -87,9 +87,9 @@ class DestinationsPage extends DaemonPage {
         row.add_suffix(remove);
 
         const update = rule => {
-            const {label, icon: name, explanation} = ruleState(rule, this._vpns, t);
+            const {icon: name} = ruleState(rule, this._vpns, t);
             row.title = targetText(rule);
-            row.subtitle = [explanation ?? label, ruleSummary(rule, t)].filter(Boolean).join(' · ');
+            row.subtitle = ruleLine(rule, this._vpns, t);
             icon.icon_name = name;
             follower.follow(rule.enabled);
             remove.tooltip_text = _('Remove %s').replace('%s', () => row.title);

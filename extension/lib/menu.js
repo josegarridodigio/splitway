@@ -9,6 +9,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {Adder} from './adder.js';
+import {Choices} from './choices.js';
 import {confirm} from './dialog.js';
 import {errorText, iconDescription, iconFor, tailscaleState, vpnState} from './format.js';
 import {Problem} from './problem.js';
@@ -20,14 +21,22 @@ const UNDO_SECONDS = 8;
 const StateSwitch = GObject.registerClass(
 class StateSwitch extends PopupMenu.PopupSwitchMenuItem {
     _init(onToggle) {
-        super._init('', false);
+        super._init('', false, {style_class: 'splitway-switch'});
         this._state = new St.Label({opacity: DIM, y_align: Clutter.ActorAlign.CENTER});
         this.insert_child_above(this._state, this.label);
         this._following = false;
+        this._busy = false;
         this.connect('toggled', (_item, on) => {
             if (!this._following)
-                onToggle(on);
+                this._ask(onToggle, on);
         });
+    }
+
+    // Until there is an answer the switch stays where the user put it.
+    async _ask(onToggle, on) {
+        this._busy = true;
+        await onToggle(on);
+        this._busy = false;
     }
 
     // Keeps the menu open, to see what happens.
@@ -39,6 +48,8 @@ class StateSwitch extends PopupMenu.PopupSwitchMenuItem {
         this.label.text = name;
         this._state.text = label;
         this.accessible_name = `${name}, ${label}`;
+        if (this._busy)
+            return;
         this._following = true;
         this.setToggleState(on);
         this._following = false;
@@ -55,6 +66,7 @@ class Indicator extends PanelMenu.Button {
         this._vpns = new Map();
         this._dialog = null;
         this._undoId = 0;
+        this._offered = null;
         const {gettext: _} = t;
 
         this._icon = new St.Icon({style_class: 'system-status-icon'});
@@ -91,7 +103,8 @@ class Indicator extends PanelMenu.Button {
         this._tailscale = new PopupMenu.PopupMenuSection();
         this._tailscaleSwitch = new StateSwitch(on => this._try(() => client.setTailscaleOn(on)));
         this._tailscale.addMenuItem(this._tailscaleSwitch);
-        this._profiles = new PopupMenu.PopupSubMenuMenuItem('');
+        this._profiles = new Choices();
+        this._profiles.connect('chosen', (_item, id) => this._switchProfile(id));
         this._tailscale.addMenuItem(this._profiles);
         this._running.addMenuItem(this._tailscale);
 
@@ -99,6 +112,10 @@ class Indicator extends PanelMenu.Button {
         this.menu.addMenuItem(this._problem);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this.menu.addAction(_('Splitway Settings'), openPreferences);
+        // The menu shares out any spare pixel among its rows. While a list opens
+        // there is a different one in each frame, and everything would tremble.
+        for (const section of [this.menu, this._running, this._vpnSection, this._tailscale, this._adder.section])
+            section.box.get_children().forEach(row => row.set_y_expand(false));
 
         this.menu.connect('open-state-changed', (_menu, open) => {
             if (!open)
@@ -134,7 +151,6 @@ class Indicator extends PanelMenu.Button {
     }
 
     _updateVpns(vpns) {
-        const {gettext: _} = this._t;
         const managed = vpns.filter(vpn => vpn.managed);
         for (const [id, item] of this._vpns) {
             if (!managed.some(vpn => vpn.id === id)) {
@@ -148,19 +164,27 @@ class Indicator extends PanelMenu.Button {
                 item = new StateSwitch(on => this._try(() => this._client.setVpnOn(vpn.id, on)));
                 this._vpns.set(vpn.id, item);
                 this._vpnSection.addMenuItem(item);
+                item.set_y_expand(false);
             }
             item.follow(vpn.name, vpnState(vpn, this._t));
         }
 
         // Only until the first one is managed; afterwards, from the preferences.
-        this._offers.removeAll();
-        if (managed.length > 0)
+        this._updateOffers(managed.length > 0 ? null : vpns);
+    }
+
+    _updateOffers(vpns) {
+        const {gettext: _} = this._t;
+        const wanted = JSON.stringify(vpns?.map(({id, name}) => [id, name]) ?? null);
+        if (wanted === this._offered)
             return;
-        if (vpns.length === 0) {
+        this._offered = wanted;
+        this._offers.removeAll();
+        if (vpns?.length === 0) {
             const text = _('Add a VPN in GNOME Settings to begin');
             this._offers.addMenuItem(new PopupMenu.PopupMenuItem(text, {reactive: false}));
         }
-        for (const vpn of vpns) {
+        for (const vpn of vpns ?? []) {
             const text = _('Use %s only for chosen sites…').replace('%s', () => vpn.name);
             this._offers.addAction(text, () => this._offer(vpn));
         }
@@ -194,23 +218,17 @@ class Indicator extends PanelMenu.Button {
         this._profiles.setSensitive(tailscale.can_control && tailscale.state !== 'starting');
         const active = profiles.find(profile => profile.active);
         this._profiles.label.text = active?.label ?? _('Choose a profile');
-        this._profiles.menu.removeAll();
-        for (const profile of profiles) {
-            const item = new PopupMenu.PopupMenuItem(profile.label);
-            item.setOrnament(profile.active ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
-            if (!profile.active)
-                item.connect('activate', () => this._switchProfile(profile));
-            this._profiles.menu.addMenuItem(item);
-        }
+        this._profiles.update(profiles.map(({id, label}) => ({id, label})), active?.id);
     }
 
-    _switchProfile(profile) {
+    _switchProfile(id) {
         const {gettext: _} = this._t;
+        const profile = this._client.status.tailscale.profiles.find(p => p.id === id);
         this._ask({
             title: _('Change to %s?').replace('%s', () => profile.label),
             description: _('Every connection of the current Tailscale profile will be cut.'),
             accept: _('Change'),
-            onAccept: () => this._try(() => this._client.switchTailscale(profile.id)),
+            onAccept: () => this._try(() => this._client.switchTailscale(id)),
         });
     }
 

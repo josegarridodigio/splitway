@@ -36,6 +36,8 @@ pub(super) struct Vpn {
     pub(super) auth_failed: bool,
     /// We asked for the disconnection that is about to be reported.
     pub(super) stopping: bool,
+    /// Asked to go down by us, and not down yet.
+    pub(super) leaving: bool,
     /// It was healthy, so losing it is news.
     pub(super) carrying: bool,
     pub(super) outage: Outage,
@@ -61,6 +63,7 @@ impl Vpn {
             retry_at: None,
             auth_failed: false,
             stopping: false,
+            leaving: false,
             carrying: false,
             outage: Outage::None,
             next_repair: now,
@@ -83,7 +86,10 @@ impl Vpn {
     pub(super) fn view(&self) -> VpnHealth {
         match &self.state {
             VpnState::Down if self.auth_failed => VpnHealth::AuthFailed,
+            // About to be connected: saying "off" meanwhile would look like a refusal.
+            VpnState::Down if self.connect_once => VpnHealth::Connecting,
             VpnState::Down => VpnHealth::Off,
+            _ if self.leaving => VpnHealth::Disconnecting,
             VpnState::Connecting => VpnHealth::Connecting,
             VpnState::NeedsAuth => VpnHealth::NeedsAuth,
             VpnState::Up(_) if self.health.is_responsive() => VpnHealth::Healthy,
@@ -103,6 +109,7 @@ impl Vpn {
     /// Brings it up again with new settings, without telling the user it went down.
     pub(super) fn expect_restart(&mut self) {
         self.stopping = true;
+        self.leaving = true;
         self.wanted = true;
         self.connect_once = true;
         self.carrying = false;

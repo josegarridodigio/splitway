@@ -15,6 +15,7 @@ use support::{Fake, OnConnect, Rig, config};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fake = Fake::new().with_tailscale();
+    fake.world().slow_to_leave = true;
     // `fresh` starts as on a new installation.
     let fresh = std::env::args().any(|argument| argument == "fresh");
     let rules = [

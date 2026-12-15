@@ -27,6 +27,8 @@ pub struct TsProfile {
 #[serde(rename_all = "kebab-case")]
 pub enum TsState {
     Stopped,
+    /// Being turned off. Only whoever asked for it knows.
+    Stopping,
     /// Only Tailscale itself can take the user through this.
     NeedsLogin,
     Starting,
