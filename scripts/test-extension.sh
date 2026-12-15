@@ -30,6 +30,7 @@ for scenario in full fresh prefs; do
     # The inner script runs on the private session bus. The system bus is
     # private and empty too, so the shell cannot register itself anywhere.
     status=0
+    # shellcheck disable=SC2016 # The inner shell expands it, on purpose.
     env -i PATH="$PATH" LANG="${SPLITWAY_TEST_LANG:-C.UTF-8}" \
         HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CONFIG_HOME="$work/home/.config" \
         XDG_DATA_HOME="$work/home/.local/share" XDG_CACHE_HOME="$work/home/.cache" \
