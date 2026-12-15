@@ -41,16 +41,16 @@ sites, and the rest goes out through your own connection.
 
 GNOME 50, NetworkManager 1.42 or newer and systemd-resolved, as in Ubuntu 26.04.
 
-There is no release yet, so it is built from a checkout, with Rust and gettext:
-
 ```sh
-git clone https://github.com/josegarridodigio/splitway
-cd splitway
-scripts/install.sh --from-source
+curl -fsSL https://github.com/josegarridodigio/splitway/releases/latest/download/install.sh | sh
 ```
 
 Log out and in once. Nothing changes in your network until you open the menu and
-choose a VPN.
+choose a VPN. The same command updates it. `SPLITWAY_VERSION=v0.1.0` before `sh`
+chooses a version, and `gh attestation verify FILE -R josegarridodigio/splitway`
+proves that a file of a release was built here.
+
+From a checkout, with Rust and gettext: `scripts/install.sh --from-source`.
 
 Everything goes under your home directory. To remove it and give your VPNs their
 original settings back:

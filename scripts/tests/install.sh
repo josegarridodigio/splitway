@@ -31,6 +31,8 @@ cat >"$work/stubs/gnome-extensions" <<EOF
 echo "gnome-extensions \$*" >>"$work/calls"
 [ "\$1" != disable ] || echo "['old@example.com', '\$2']" >"$work/disabled-extensions"
 EOF
+echo 50.1 >"$work/shell"
+printf '#!/bin/sh\necho "GNOME Shell $(cat "%s/shell")"\n' "$work" >"$work/stubs/gnome-shell"
 chmod +x "$work"/stubs/*
 echo "['other@example.com']" >"$work/enabled-extensions"
 echo "['old@example.com']" >"$work/disabled-extensions"
@@ -54,6 +56,18 @@ home=$work/home
 extension=$home/.local/share/gnome-shell/extensions/$uuid
 
 release 0.0.1
+# Not for this GNOME, or cut short on its way: nothing is touched.
+echo 49.3 >"$work/shell"
+if run sh "$root/scripts/install.sh"; then fail "installed in a GNOME it is not for"; fi
+expect "which GNOME it needs" 'grep -q "for GNOME 50, and you have GNOME 49" "$work/output"'
+echo 50.1 >"$work/shell"
+lines=$(wc -l <"$root/scripts/install.sh")
+for part in 40 80 $((lines - 2)); do
+    head -n "$part" "$root/scripts/install.sh" >"$work/cut.sh"
+    run sh "$work/cut.sh" || true
+    expect "nothing done by $part lines of $lines" '[ ! -s "$work/calls" ]'
+done
+expect "nothing installed yet" '[ -z "$(find "$home" -type f)" ]'
 run sh "$root/scripts/install.sh" || fail "the installation"
 expect "the program" '[ -x "$home/.local/bin/splitway" ]'
 expect "the service" '[ -f "$home/.config/systemd/user/splitway.service" ]'
@@ -69,7 +83,7 @@ expect "no password" '! grep -qE "^(sudo|pkexec|su) " "$work/calls"'
 touch "$extension/old.js"
 release 0.0.2
 run sh "$root/scripts/install.sh" || fail "the upgrade"
-expect "the new version" 'grep -q "Installed: splitway 0.0.2" "$work/output"'
+expect "the new version" 'grep -qF "Installed: splitway 0.0.2 (before: 0.0.1)" "$work/output"'
 expect "the old files gone" '[ ! -e "$extension/old.js" ]'
 expect "the extension listed once" '[ "$(grep -o "$uuid" "$work/enabled-extensions" | wc -l)" = 1 ]'
 expect "nothing half done" '! find "$home" -name "*.new" | grep -q .'

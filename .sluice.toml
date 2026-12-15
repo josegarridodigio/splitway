@@ -57,9 +57,9 @@ key_inputs = ["xgettext --version"]
 paths = ["extension/**", "scripts/translations.sh"]
 
 [gates.scripts]
-cmd = "scripts/tests/install.sh"
+cmd = "scripts/tests/run.sh"
 weight = 1
 timeout = "3m"
 hooks = ["pre-push"]
 key_inputs = ["bash --version"]
-paths = ["scripts/**", "packaging/**", "extension/**", "README.md", "LICENSE"]
+paths = ["scripts/**", "packaging/**", "extension/**", "plugin/**", "README.md", "LICENSE", "CHANGELOG.md", "Cargo.toml", "Cargo.lock"]

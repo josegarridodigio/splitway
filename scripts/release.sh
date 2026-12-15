@@ -11,8 +11,7 @@
 # "chore(release): vX.Y.Z" and creates the annotated tag vX.Y.Z.
 #
 # It never pushes: publishing is a human decision. The last line printed is
-# the push command. The release workflow refuses a tag that does not match
-# the workspace version.
+# the push command, and docs/releasing.md says what happens then.
 set -eu
 
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
@@ -23,15 +22,14 @@ printf '%s' "$new" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a X.Y.Z ver
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-export PATH="$HOME/.cargo/bin:$PATH"
+export PATH="$PATH:$HOME/.cargo/bin"
 
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the working tree has uncommitted changes"
 [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || die "releases are cut from main"
 git rev-parse -q --verify "refs/tags/v$new" >/dev/null && die "tag v$new already exists"
 
-old="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
-[ -n "$old" ] || die "cannot read the workspace version from Cargo.toml"
-[ "$old" != "$new" ] || die "the workspace is already at $new"
+# The first release has the version there is: no tag says it is taken.
+old="$(scripts/version.sh)"
 command -v sluice >/dev/null 2>&1 || die "sluice is not in PATH"
 
 [ -f CHANGELOG.md ] || die "CHANGELOG.md is missing"
@@ -58,6 +56,7 @@ for gate in fmt clippy eslint extension translations scripts test; do
     sluice run "$gate"
 done
 
+scripts/version.sh "v$new" >/dev/null
 git add Cargo.toml Cargo.lock CHANGELOG.md "$plugin" "$extension"
 git commit -q -m "chore(release): v$new"
 git tag -a "v$new" -m "Splitway $new"

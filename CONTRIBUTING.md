@@ -33,3 +33,4 @@ GNOME Shell 50, so the hooks do not.
 - Tests never touch the real network configuration. Live checks are opt-in.
 - Commits follow Conventional Commits, with subjects under 72 characters.
 - Every user-visible change adds a line under `[Unreleased]` in `CHANGELOG.md`.
+  [docs/releasing.md](docs/releasing.md) says how it becomes a release.

@@ -1,82 +1,151 @@
 name: Release
 
+# A tag publishes. Anything else is a rehearsal that stops before publishing.
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "packaging/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+
 env:
   CARGO_TERM_COLOR: always
 
+# No caches here: what another run left must not end up in a release.
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - name: Tag matches every version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every version agrees with the tag
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          workspace="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
-          extension="$(jq -r '."version-name"' extension/metadata.json)"
-          plugin="$(jq -r .version plugin/.claude-plugin/plugin.json)"
-          for found in "$workspace" "$extension" "$plugin"; do
-            if [ "$found" != "$version" ]; then
-              echo "::error::tag $GITHUB_REF_NAME does not match $workspace, $extension, $plugin"
-              exit 1
-            fi
-          done
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            scripts/version.sh "$GITHUB_REF_NAME"
+          else
+            scripts/version.sh
+          fi
+      - name: The changelog has notes for it
+        if: github.ref_type == 'tag'
+        run: python3 scripts/changelog-release.py extract "${GITHUB_REF_NAME#v}"
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq dbus
       - run: cargo test --workspace --locked
 
   build:
-    needs: test
-    runs-on: ubuntu-latest
     strategy:
       matrix:
-        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          targets: ${{ matrix.target }}
-      - uses: taiki-e/install-action@cross
+          persist-credentials: false
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq gettext
-      - run: cross build --release --locked -p splitway --target ${{ matrix.target }}
-      - name: Package
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked -p splitway --target ${{ matrix.target }}
+      - run: scripts/archive.sh program target/${{ matrix.target }}/release/splitway ${{ matrix.target }} dist
+      - name: Install it and run it
         run: |
-          name="splitway-${GITHUB_REF_NAME#v}-${{ matrix.target }}"
-          scripts/package.sh "target/${{ matrix.target }}/release/splitway" "$name"
-          tar -czf "$name.tar.gz" "$name"
-      - uses: actions/upload-artifact@v4
+          (cd dist && sha256sum splitway-* > SHA256SUMS)
+          scripts/tests/package.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
-          path: splitway-*.tar.gz
+          path: dist/splitway-*.tar.gz
+          if-no-files-found: error
 
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  assemble:
+    needs: [test, build]
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gettext
-      - name: Extension on its own
-        run: |
-          scripts/build-extension.sh build/extension
-          cd build/extension
-          zip -qr "$GITHUB_WORKSPACE/dist/splitway-${GITHUB_REF_NAME#v}-extension.zip" .
-      - run: python3 scripts/changelog-release.py extract "${GITHUB_REF_NAME#v}" > release-notes.md
-      - working-directory: dist
-        run: sha256sum splitway-* > SHA256SUMS
-      - uses: softprops/action-gh-release@v2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gettext zip
+      - run: |
+          scripts/archive.sh extension dist
+          cp scripts/install.sh dist/
+          cd dist
+          sha256sum splitway-* install.sh > SHA256SUMS
+          cat SHA256SUMS
+          [ "$(wc -l < SHA256SUMS)" -eq 4 ]
+      - run: scripts/tests/package.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          body_path: release-notes.md
-          files: dist/*
+          name: release
+          path: dist/*
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: assemble
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Say where each file comes from
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      # As a draft until every file is there, so that nobody installs half of it.
+      - run: |
+          python3 scripts/changelog-release.py extract "${GITHUB_REF_NAME#v}" > notes.md
+          cat >> notes.md <<NOTES
+
+          ### Install or update
+
+          \`\`\`sh
+          curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | sh
+          \`\`\`
+
+          To check that a file was built here from this commit:
+          \`gh attestation verify FILE -R $GITHUB_REPOSITORY\`
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Splitway ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  installed:
+    needs: publish
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install what was published, as anyone would
+        run: scripts/tests/package.sh "$GITHUB_REF_NAME"

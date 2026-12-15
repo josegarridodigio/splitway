@@ -94,9 +94,10 @@ def release(args):
     link_map = {m.group("name"): m.group("url") for m in LINK.finditer(links)}
     order = [m.group("name") for m in LINK.finditer(links)]
     unreleased = link_map.get("Unreleased")
-    if not unreleased or "/compare/" not in unreleased:
-        die("the [Unreleased] compare link is missing")
-    base = unreleased.split("/compare/")[0]
+    # Before the first release there is nothing to compare with.
+    if not unreleased or not re.search(r"/(compare|commits)/", unreleased):
+        die("the [Unreleased] link is missing")
+    base = re.split(r"/(?:compare|commits)/", unreleased)[0]
     link_map["Unreleased"] = f"{base}/compare/v{version}...HEAD"
     if previous:
         link_map[version] = f"{base}/compare/v{previous}...v{version}"

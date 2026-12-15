@@ -46,6 +46,5 @@ ignore changes that they make themselves, and why the preferences run a command
 
 ```sh
 scripts/test-extension.sh
-scripts/build-extension.sh build/extension
-cd build/extension && zip -r ../splitway.zip .
+scripts/archive.sh extension build
 ```
