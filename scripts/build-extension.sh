@@ -9,7 +9,7 @@ source=$(cd "$(dirname "$0")/../extension" && pwd)
 
 mkdir -p "$target"
 for item in metadata.json extension.js prefs.js stylesheet.css icons lib; do
-    cp -r "$source/$item" "$target/"
+    cp -R "$source/$item" "$target/"
 done
 while read -r language; do
     mkdir -p "$target/locale/$language/LC_MESSAGES"

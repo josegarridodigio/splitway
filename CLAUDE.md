@@ -12,6 +12,7 @@
   or VPN names, and no real addresses. Use `example.com` and the documentation
   ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`).
 - Anything that changes the machine's network needs the user's approval first.
-- Gates (`fmt`, `clippy`, `eslint`, `extension`, `test`) run through Sluice. Run the full suite once at
-  the end of a task, not after every edit.
+- The gates in `.sluice.toml` run through Sluice, never by hand. Run the full
+  suite once at the end of a task, not after every edit.
+- After changing the extension, also run `scripts/test-extension.sh`.
 - Do not push or publish anything without the user's approval.

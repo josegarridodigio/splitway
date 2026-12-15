@@ -25,7 +25,7 @@ for scenario in full fresh prefs; do
     "$root/scripts/build-extension.sh" "$extensions/$uuid"
     mkdir "$extensions/$uuid/tests"
     cp "$root/extension/tests/prefs.js" "$extensions/$uuid/tests/"
-    cp -r "$root/extension/tests/driver" "$extensions/$driver"
+    cp -R "$root/extension/tests/driver" "$extensions/$driver"
 
     # The inner script runs on the private session bus. The system bus is
     # private and empty too, so the shell cannot register itself anywhere.

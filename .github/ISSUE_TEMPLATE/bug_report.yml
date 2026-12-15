@@ -1,0 +1,45 @@
+name: Bug report
+description: Something Splitway did, or failed to do, that you did not expect.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. [docs/troubleshooting.md](https://github.com/josegarridodigio/splitway/blob/main/docs/troubleshooting.md) covers the usual problems.
+        Do not paste the names of your VPNs, your internal domains or their addresses: `build.example.com` says as much.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Report
+      description: Output of `splitway doctor`, or Copy in Settings, Diagnostics. It holds no personal data.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `splitway --version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and GNOME version
+      placeholder: "Ubuntu 26.04, GNOME 50"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what `splitway check` says about the destination.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

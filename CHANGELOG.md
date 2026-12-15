@@ -18,3 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Tailscale and its profiles, undo and notifications.
 - Preferences for VPNs, destinations, notifications, activity and diagnostics,
   and a Spanish translation.
+- Installer and uninstaller that work under the home directory and need no
+  password.
+
+[Unreleased]: https://github.com/josegarridodigio/splitway/commits/main

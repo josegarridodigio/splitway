@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches every version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          workspace="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          extension="$(jq -r '."version-name"' extension/metadata.json)"
+          plugin="$(jq -r .version plugin/.claude-plugin/plugin.json)"
+          for found in "$workspace" "$extension" "$plugin"; do
+            if [ "$found" != "$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match $workspace, $extension, $plugin"
+              exit 1
+            fi
+          done
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq dbus
+      - run: cargo test --workspace --locked
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@cross
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gettext
+      - run: cross build --release --locked -p splitway --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          name="splitway-${GITHUB_REF_NAME#v}-${{ matrix.target }}"
+          scripts/package.sh "target/${{ matrix.target }}/release/splitway" "$name"
+          tar -czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: splitway-*.tar.gz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gettext
+      - name: Extension on its own
+        run: |
+          scripts/build-extension.sh build/extension
+          cd build/extension
+          zip -qr "$GITHUB_WORKSPACE/dist/splitway-${GITHUB_REF_NAME#v}-extension.zip" .
+      - run: python3 scripts/changelog-release.py extract "${GITHUB_REF_NAME#v}" > release-notes.md
+      - working-directory: dist
+        run: sha256sum splitway-* > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          files: dist/*

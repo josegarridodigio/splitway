@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting
+    url: https://github.com/josegarridodigio/splitway/blob/main/docs/troubleshooting.md
+    about: The usual problems and how to find the cause.
+  - name: Known limits
+    url: https://github.com/josegarridodigio/splitway#known-limits
+    about: What Splitway deliberately does not do.
