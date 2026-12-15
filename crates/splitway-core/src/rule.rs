@@ -91,6 +91,25 @@ impl RuleSet {
         Ok((id, warnings))
     }
 
+    /// Appends a saved rule, keeping its id.
+    pub(crate) fn load(&mut self, rule: Rule) -> Result<(), RuleError> {
+        if let Some(r) = self
+            .rules
+            .iter()
+            .find(|r| r.target == rule.target || r.id == rule.id)
+        {
+            return Err(RuleError::Duplicate(r.id));
+        }
+        if let Target::Net(range) = &rule.target
+            && let Some(reason) = forbidden(range, &LocalNet::default())
+        {
+            return Err(RuleError::Forbidden(reason));
+        }
+        self.last_id = self.last_id.max(rule.id.0);
+        self.rules.push(rule);
+        Ok(())
+    }
+
     /// Takes a rule out, with the position [`RuleSet::restore`] needs.
     pub fn remove(&mut self, id: RuleId) -> Option<(usize, Rule)> {
         let index = self.rules.iter().position(|r| r.id == id)?;
