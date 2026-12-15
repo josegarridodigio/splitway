@@ -41,7 +41,7 @@ export class SplitwayError extends Error {
 export const SplitwayClient = GObject.registerClass({
     Signals: {
         'changed': {},
-        'notice': {param_types: [GObject.TYPE_STRING, GObject.TYPE_STRING]},
+        'notice': {param_types: [GObject.TYPE_JSOBJECT]},
     },
 }, class SplitwayClient extends GObject.Object {
     constructor(origin) {
@@ -55,7 +55,7 @@ export const SplitwayClient = GObject.registerClass({
             (_bus, _sender, _path, _iface, _member, parameters) => callback(...parameters.deepUnpack()));
         this._subscriptions = [
             subscribe('StateChanged', state => this._update(JSON.parse(state))),
-            subscribe('Notice', (kind, vpn) => this.emit('notice', kind, vpn)),
+            subscribe('Notice', notice => this.emit('notice', JSON.parse(notice))),
         ];
         this._watch = Gio.bus_watch_name_on_connection(
             this._bus, NAME, Gio.BusNameWatcherFlags.NONE,
@@ -109,8 +109,14 @@ export const SplitwayClient = GObject.registerClass({
         return this._call('GetHistory');
     }
 
-    addRule(target, vpn) {
-        return this._change('AddRule', 'ss', [target, vpn], false);
+    clearHistory() {
+        return this._call('ClearHistory');
+    }
+
+    /** `way` is one of those `waysOut` gives. */
+    addRule(target, way) {
+        const method = way.kind === 'tailscale' ? 'AddTailscaleRule' : 'AddRule';
+        return this._change(method, 'ss', [target, way.id], false);
     }
 
     removeRule(id) {
@@ -127,6 +133,10 @@ export const SplitwayClient = GObject.registerClass({
 
     setNotifications(on) {
         return this._change('SetNotifications', 'b', [on], false);
+    }
+
+    setTailscaleOnDemand(on) {
+        return this._change('SetTailscaleOnDemand', 'b', [on], false);
     }
 
     // The callers of these have already told the user what will happen.
@@ -149,6 +159,11 @@ export const SplitwayClient = GObject.registerClass({
 
     switchTailscale(id) {
         return this._change('SwitchTailscale', 's', [id], true);
+    }
+
+    /** Turns Tailscale on with a profile, even if another one is in use. */
+    connectTailscale(id) {
+        return this._change('ConnectTailscale', 's', [id], true);
     }
 
     async _systemd(method, parameters) {

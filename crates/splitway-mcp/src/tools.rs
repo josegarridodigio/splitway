@@ -9,8 +9,8 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 use splitway_api::{
-    ApiError, Call, Change, Check, Client, ConfigDocument, DoctorReport, History, Options, Origin,
-    Status, Traffic,
+    ApiError, Call, Change, Check, Client, ConfigDocument, DoctorReport, ErrorCode, History,
+    Options, Origin, Status, Traffic,
 };
 
 use crate::Examine;
@@ -43,6 +43,11 @@ struct NewRule {
     /// Name or id of the VPN. It can be left out when Splitway manages only one.
     #[serde(default)]
     vpn: String,
+    /// Id or label of a Tailscale profile, from `status`, to use it instead of a VPN. For
+    /// destinations that only that account reaches, such as 100.x addresses. Opening the
+    /// destination turns Tailscale on, unless another profile is in use.
+    #[serde(default)]
+    tailscale: Option<String>,
     /// Only say what would happen.
     #[serde(default)]
     dry_run: bool,
@@ -236,15 +241,25 @@ impl Server {
         answer(async { Client::connect().await?.export().await }.await)
     }
 
-    /// Send a destination through a VPN from now on.
+    /// Send a destination through a VPN, or through Tailscale with one account, from now on.
     #[tool(
         annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false),
         output_schema = schema_for_output::<Change>()
     )]
     async fn rule_add(&self, Parameters(p): Parameters<NewRule>) -> Answer {
-        let call = Call::AddRule {
-            target: p.target,
-            vpn: p.vpn,
+        let call = match p.tailscale {
+            Some(_) if !p.vpn.is_empty() => {
+                let message = "choose either `vpn` or `tailscale`";
+                return answer::<Change>(Err(ApiError::new(ErrorCode::Invalid, message)));
+            }
+            Some(profile) => Call::AddTailscaleRule {
+                target: p.target,
+                profile,
+            },
+            None => Call::AddRule {
+                target: p.target,
+                vpn: p.vpn,
+            },
         };
         answer(change(call, options(p.dry_run, false)).await)
     }

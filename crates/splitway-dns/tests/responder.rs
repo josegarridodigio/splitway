@@ -312,3 +312,64 @@ async fn unlisted_names_keep_their_ipv6() {
         [v6]
     );
 }
+
+#[tokio::test]
+async fn a_question_for_a_tailscale_name_asks_for_tailscale_and_waits() {
+    let physical = Server::start(Zone::new().with("a.example.com", address([100, 64, 0, 9]))).await;
+    let route = Route::Tailscale {
+        rule: RULE,
+        upstream: None,
+    };
+    let policy = FakePolicy::new(route)
+        .physical(&physical)
+        .routing_takes(Duration::from_millis(700));
+    let log = policy.log();
+    let responder = Responder::new(policy);
+    let start = Instant::now();
+    let answer = ask(&responder, "a.example.com", RecordType::A).await;
+    // Longer than a VPN gets: Tailscale may have to start.
+    assert!(
+        start.elapsed() >= Duration::from_millis(1400),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!(ips(&answer), [IpAddr::from([100, 64, 0, 9])]);
+    assert_eq!(log.routed().len(), 1);
+    assert_eq!(log.wanted(), [RULE]);
+}
+
+#[tokio::test]
+async fn looking_a_name_up_by_itself_never_asks_for_tailscale() {
+    let physical = Server::start(Zone::new().with("a.example.com", address([100, 64, 0, 9]))).await;
+    let route = Route::Tailscale {
+        rule: RULE,
+        upstream: None,
+    };
+    let policy = FakePolicy::new(route).physical(&physical);
+    let log = policy.log();
+    let found = Responder::new(policy)
+        .lookup(&"a.example.com".parse().unwrap())
+        .await;
+    assert_eq!(found, [IpAddr::from([100, 64, 0, 9])]);
+    assert_eq!(log.wanted(), []);
+}
+
+#[tokio::test]
+async fn a_stuck_tailscale_does_not_keep_the_answer() {
+    let physical = Server::start(Zone::new().with("a.example.com", address([100, 64, 0, 9]))).await;
+    let route = Route::Tailscale {
+        rule: RULE,
+        upstream: None,
+    };
+    let policy = FakePolicy::new(route)
+        .physical(&physical)
+        .routing_takes(Duration::from_mins(1));
+    let start = Instant::now();
+    let answer = ask(&Responder::new(policy), "a.example.com", RecordType::A).await;
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!(ips(&answer).len(), 1);
+}

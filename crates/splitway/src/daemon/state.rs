@@ -10,7 +10,7 @@ use std::{
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use splitway_api::Activity;
-use splitway_core::{Learned, VpnId};
+use splitway_core::{Learned, TsProfileId, VpnId};
 use splitway_nm::SavedProfile;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +26,10 @@ pub(super) struct State {
     /// The latest changes, the newest first.
     #[serde(default)]
     pub(super) history: Vec<Activity>,
+    /// The network of each Tailscale profile seen in use. Two of them can
+    /// have the same name and account, and then only this tells them apart.
+    #[serde(default)]
+    pub(super) tailnets: BTreeMap<TsProfileId, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

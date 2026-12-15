@@ -27,10 +27,6 @@ msgstr "Añadir"
 msgid "Add through %s"
 msgstr "Añadir por %s"
 
-#: lib/adder.js
-msgid "Added. It overlaps your local network, which keeps its own addresses"
-msgstr "Añadido. Se solapa con tu red local, que conserva sus propias direcciones"
-
 #: lib/format.js lib/menu.js lib/prefs/common.js
 msgid "Splitway is not running"
 msgstr "Splitway no está en marcha"
@@ -77,6 +73,37 @@ msgid "Its VPN no longer exists"
 msgstr "Su VPN ya no existe"
 
 #: lib/format.js
+msgid "Only Tailscale reaches it: add it with an account of Tailscale"
+msgstr "Solo se llega por Tailscale: añádelo con una de sus cuentas"
+
+#: lib/format.js
+msgid "Tailscale is not installed"
+msgstr "Tailscale no está instalado"
+
+#: lib/format.js
+msgid "Its Tailscale profile no longer exists"
+msgstr "Su cuenta de Tailscale ya no existe"
+
+#: lib/format.js
+msgid "Log in from Tailscale"
+msgstr "Inicia sesión desde Tailscale"
+
+#: lib/format.js
+msgctxt "Tailscale"
+msgid "Off"
+msgstr "Apagado"
+
+#: lib/format.js
+#, javascript-format
+msgid "In use: %s"
+msgstr "En uso: %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "This account does not reach %s"
+msgstr "Esta cuenta no llega a %s"
+
+#: lib/format.js
 msgid "Tailscale already takes care of it"
 msgstr "Tailscale ya se encarga de él"
 
@@ -94,6 +121,14 @@ msgstr "%s sale por %s"
 #, javascript-format
 msgid "%s has no route"
 msgstr "%s no tiene ruta"
+
+#: lib/format.js
+msgid "Added. Using the address does not turn Tailscale on: for that, add its name"
+msgstr "Añadido. Usar la dirección no enciende Tailscale: para eso, añade su nombre"
+
+#: lib/format.js
+msgid "Added. It overlaps your local network, which keeps its own addresses"
+msgstr "Añadido. Se solapa con tu red local, que conserva sus propias direcciones"
 
 #: lib/format.js
 msgid "missing VPN"
@@ -170,10 +205,6 @@ msgid "Disconnected"
 msgstr "Desconectado"
 
 #: lib/format.js
-msgid "Log in from Tailscale"
-msgstr "Inicia sesión desde Tailscale"
-
-#: lib/format.js
 msgctxt "Tailscale"
 msgid "Connected"
 msgstr "Conectado"
@@ -187,8 +218,16 @@ msgid "That destination has to stay on the local network"
 msgstr "Ese destino debe quedarse en la red local"
 
 #: lib/format.js
-msgid "That destination is already in the list, for another VPN"
-msgstr "Ese destino ya está en la lista, con otra VPN"
+msgid "Only Tailscale reaches that destination: choose one of its accounts below"
+msgstr "Solo se llega por Tailscale: elige una de sus cuentas"
+
+#: lib/format.js
+msgid "With Tailscale, write a name or a single address"
+msgstr "Con Tailscale, escribe un nombre o una sola dirección"
+
+#: lib/format.js
+msgid "That destination is already in the list, with another way out"
+msgstr "Ese destino ya está en la lista, con otra salida"
 
 #: lib/format.js
 msgid "That VPN no longer exists"
@@ -289,6 +328,19 @@ msgid "Only the chosen destinations through %s"
 msgstr "Solo los destinos elegidos por %s"
 
 #: lib/format.js
+#, javascript-format
+msgid "Turned on Tailscale with %s"
+msgstr "Tailscale encendido con %s"
+
+#: lib/format.js
+msgid "Tailscale turns on when it is needed"
+msgstr "Tailscale se enciende cuando hace falta"
+
+#: lib/format.js
+msgid "Tailscale no longer turns on by itself"
+msgstr "Tailscale ya no se enciende solo"
+
+#: lib/format.js
 msgid "Turned on notifications"
 msgstr "Activadas las notificaciones"
 
@@ -328,6 +380,10 @@ msgstr "Agente de IA"
 #: lib/format.js
 msgid "The network menu"
 msgstr "El menú de red"
+
+#: lib/format.js
+msgid "Splitway, on opening a destination"
+msgstr "Splitway, al abrir un destino"
 
 #: lib/format.js
 msgid "Another program"
@@ -379,6 +435,38 @@ msgstr "Sus destinos vuelven a ir por ella."
 #: lib/format.js
 msgid "You turned it on from the system menu. Splitway can go back to the chosen destinations."
 msgstr "La has activado desde el menú del sistema. En Splitway puedes volver a los destinos elegidos."
+
+#: lib/format.js
+msgid "Tailscale is on"
+msgstr "Tailscale está encendido"
+
+#: lib/format.js
+#, javascript-format
+msgid "%s goes through %s."
+msgstr "%s va por %s."
+
+#: lib/format.js
+#, javascript-format
+msgid "%s needs Tailscale"
+msgstr "%s necesita Tailscale"
+
+#: lib/format.js
+#, javascript-format
+msgid "It works with %s. Changing cuts the connections of %s."
+msgstr "Funciona con %s. Cambiar corta las conexiones de %s."
+
+#: lib/format.js
+#, javascript-format
+msgid "It works with %s."
+msgstr "Funciona con %s."
+
+#: lib/format.js lib/menu.js
+msgid "Change"
+msgstr "Cambiar"
+
+#: lib/format.js
+msgid "Turn on"
+msgstr "Encender"
 
 #: lib/format.js
 #, javascript-format
@@ -441,10 +529,6 @@ msgstr "¿Cambiar a %s?"
 msgid "Every connection of the current Tailscale profile will be cut."
 msgstr "Se cortarán todas las conexiones del perfil actual de Tailscale."
 
-#: lib/menu.js
-msgid "Change"
-msgstr "Cambiar"
-
 #: lib/menu.js lib/prefs/common.js
 msgid "Cancel"
 msgstr "Cancelar"
@@ -458,12 +542,24 @@ msgid "Latest changes"
 msgstr "Últimos cambios"
 
 #: lib/prefs/activity.js
-msgid "What changed in Splitway, and whether it was you, the command line or an AI agent."
-msgstr "Qué ha cambiado en Splitway y si has sido tú, la línea de comandos o un agente de IA."
+msgid "What changed in Splitway, and who did it. Changes older than 30 days are deleted."
+msgstr "Qué ha cambiado en Splitway y quién lo hizo. Los cambios de hace más de 30 días se borran."
+
+#: lib/prefs/activity.js
+msgid "Clear"
+msgstr "Borrar"
 
 #: lib/prefs/activity.js
 msgid "No changes yet"
 msgstr "Aún no hay cambios"
+
+#: lib/prefs/activity.js
+msgid "Clear the activity?"
+msgstr "¿Borrar la actividad?"
+
+#: lib/prefs/activity.js
+msgid "Only the list is deleted. Your destinations and settings stay as they are."
+msgstr "Solo se borra la lista. Tus destinos y ajustes se quedan como están."
 
 #: lib/prefs/common.js
 msgid "Every destination goes out directly."
@@ -490,8 +586,8 @@ msgid "Through"
 msgstr "A través de"
 
 #: lib/prefs/destinations.js
-msgid "Destinations that use a VPN"
-msgstr "Destinos que usan una VPN"
+msgid "Chosen destinations"
+msgstr "Destinos elegidos"
 
 #: lib/prefs/destinations.js
 msgid "Everything else goes out directly. The first of two equal destinations wins."
@@ -556,8 +652,16 @@ msgid "Notifications"
 msgstr "Notificaciones"
 
 #: lib/prefs/general.js
-msgid "When a VPN drops and when it is back"
-msgstr "Cuando una VPN se cae y cuando vuelve"
+msgid "When a VPN drops, and when a destination needs Tailscale"
+msgstr "Cuando una VPN se cae y cuando un destino necesita Tailscale"
+
+#: lib/prefs/general.js
+msgid "Turn on Tailscale when it is needed"
+msgstr "Encender Tailscale cuando haga falta"
+
+#: lib/prefs/general.js
+msgid "On opening a destination that uses it, unless another account is in use"
+msgstr "Al abrir un destino que lo usa, salvo que haya otra cuenta en uso"
 
 #: lib/prefs/general.js
 msgid "Start with the session"
@@ -619,6 +723,18 @@ msgstr "Añadir o editar VPN en la Configuración de GNOME"
 #: lib/rules.js
 msgid "Everything goes out directly"
 msgstr "Todo sale directo"
+
+#~ msgid "That destination is already in the list, for another VPN"
+#~ msgstr "Ese destino ya está en la lista, con otra VPN"
+
+#~ msgid "What changed in Splitway, and whether it was you, the command line or an AI agent."
+#~ msgstr "Qué ha cambiado en Splitway y si has sido tú, la línea de comandos o un agente de IA."
+
+#~ msgid "Destinations that use a VPN"
+#~ msgstr "Destinos que usan una VPN"
+
+#~ msgid "When a VPN drops and when it is back"
+#~ msgstr "Cuando una VPN se cae y cuando vuelve"
 
 #~ msgid "Use it only for chosen destinations"
 #~ msgstr "Usarla solo para los destinos elegidos"

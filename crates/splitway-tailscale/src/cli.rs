@@ -146,8 +146,11 @@ impl Tailscale for TailscaleCli {
             "NeedsLogin" | "NeedsMachineAuth" | "InUseOtherUser" => TsState::NeedsLogin,
             _ => TsState::Starting,
         };
+        let own = status.current_tailnet.map(|tailnet| tailnet.suffix);
+        let own = own.filter(|suffix| !suffix.is_empty());
         let mut result = TsStatus {
             state,
+            tailnet: own.clone(),
             can_switch: accounts.is_ok(),
             profiles: profiles(&accounts.unwrap_or_default()),
             can_control: is_operator(&preferences.operator),
@@ -175,7 +178,6 @@ impl Tailscale for TailscaleCli {
             result.routes = routes.filter(|route| route.prefix_len() > 0).collect();
         }
         if preferences.accept_dns {
-            let own = status.current_tailnet.map(|tailnet| tailnet.suffix);
             let split = dns
                 .unwrap_or_default()
                 .routes
@@ -212,6 +214,7 @@ fn profiles(logins: &[Login]) -> Vec<TsProfile> {
     let profile = |login: &Login| TsProfile {
         id: TsProfileId(login.id.clone()),
         label: label(login, logins),
+        shared_label: twins(login, logins).then(|| login.name().to_owned()),
         active: login.selected,
     };
     logins.iter().map(profile).collect()
@@ -229,14 +232,16 @@ fn label(login: &Login, all: &[Login]) -> String {
     if login.account != name {
         details.push(login.account.as_str());
     }
-    if alike()
-        .filter(|other| other.account == login.account)
-        .count()
-        > 1
-    {
+    if twins(login, all) {
         details.push(&login.id);
     }
     format!("{name} ({})", details.join(", "))
+}
+
+/// Whether another profile has the same name and account.
+fn twins(login: &Login, all: &[Login]) -> bool {
+    let same = |other: &&Login| other.name() == login.name() && other.account == login.account;
+    all.iter().filter(same).count() > 1
 }
 
 impl Login {

@@ -4,11 +4,12 @@
 //! then carried out. A rehearsal stops after the plan, and so does a risky
 //! request that nobody confirmed.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use splitway_api::{Activity, Origin};
-use splitway_core::{Config, Rule, RuleError, RuleId, Target, Traffic, VpnConfig, VpnId};
+use splitway_core::{Config, Rule, RuleError, RuleId, RuleSet, Target, Traffic, Via, VpnId};
 use splitway_nm::{NmError, SavedProfile, VpnState};
+use splitway_tailscale::TsError;
 use tracing::warn;
 
 use super::{
@@ -16,6 +17,7 @@ use super::{
 };
 
 const MAX_HISTORY: usize = 50;
+const HISTORY_AGE: Duration = Duration::from_hours(30 * 24);
 
 /// What carrying out a request takes.
 pub(super) enum Effect {
@@ -39,9 +41,9 @@ pub(super) enum Removed {
 /// Who did what, for the history.
 #[derive(Debug)]
 pub(super) struct Note {
-    origin: Origin,
-    action: &'static str,
-    detail: String,
+    pub(super) origin: Origin,
+    pub(super) action: &'static str,
+    pub(super) detail: String,
 }
 
 struct Plan {
@@ -165,14 +167,24 @@ impl Engine {
             },
         );
         self.state.history.truncate(MAX_HISTORY);
+        self.forget_old_changes();
         self.store();
+    }
+
+    /// Saved with the next change of state.
+    pub(super) fn forget_old_changes(&mut self) {
+        let oldest = SystemTime::now() - HISTORY_AGE;
+        let oldest = oldest
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |age| age.as_secs());
+        self.state.history.retain(|change| change.at >= oldest);
     }
 
     // Planning
 
     fn plan_command(&self, command: Command) -> Result<Plan, CommandError> {
         match command {
-            Command::AddRule { target, vpn } => self.plan_add(&target, &vpn),
+            Command::AddRule { target, via } => self.plan_add(&target, &via),
             Command::RemoveRule(id) => {
                 let mut config = self.config.clone();
                 let (index, rule) = config.rules.remove(id).ok_or(CommandError::UnknownRule)?;
@@ -185,47 +197,8 @@ impl Engine {
                 Ok(Plan::new(effect, "rule-remove", detail).about(id))
             }
             Command::UndoRemove => self.plan_undo(),
-            Command::SetRuleEnabled(id, enabled) => {
-                let rule = self.config.rules.iter().find(|rule| rule.id == id);
-                let rule = rule.ok_or(CommandError::UnknownRule)?;
-                if rule.enabled == enabled {
-                    return Ok(Plan::nothing(Some(id)));
-                }
-                let detail = self.describe(rule);
-                let mut config = self.config.clone();
-                config.rules.set_enabled(id, enabled);
-                let effect = Effect::Configure {
-                    config: config.into(),
-                    removed: Removed::Keep,
-                    resolve: vec![id],
-                };
-                let action = if enabled {
-                    "rule-enable"
-                } else {
-                    "rule-disable"
-                };
-                Ok(Plan::new(effect, action, detail).about(id))
-            }
-            Command::SetVpnOn(id, on) => {
-                let vpn = self.vpns.get(&id).ok_or(CommandError::UnknownVpn)?;
-                let is_on = vpn.state != VpnState::Down;
-                if is_on == on && (on || !vpn.wanted) {
-                    return Ok(Plan::nothing(None));
-                }
-                let (action, risk) = if on {
-                    (
-                        "vpn-on",
-                        format!("connecting {} can interrupt open connections", vpn.name),
-                    )
-                } else {
-                    (
-                        "vpn-off",
-                        format!("without {} its destinations go out directly", vpn.name),
-                    )
-                };
-                let plan = Plan::new(Effect::TurnVpn(id, on), action, vpn.name.clone());
-                Ok(plan.risking(Some(risk)))
-            }
+            Command::SetRuleEnabled(id, enabled) => self.plan_enabling(id, enabled),
+            Command::SetVpnOn(id, on) => self.plan_turning(id, on),
             Command::SetVpnConfig(id, to) => {
                 let vpn = self.vpns.get(&id).ok_or(CommandError::UnknownVpn)?;
                 let detail = vpn.name.clone();
@@ -246,12 +219,35 @@ impl Engine {
                 };
                 Ok(self.plan_config(config, action, ""))
             }
+            Command::SetTailscaleOnDemand(tailscale_on_demand) => {
+                let action = if tailscale_on_demand {
+                    "on-demand-on"
+                } else {
+                    "on-demand-off"
+                };
+                let config = Config {
+                    tailscale_on_demand,
+                    ..self.config.clone()
+                };
+                Ok(self.plan_config(config, action, ""))
+            }
             Command::ApplyConfig {
                 rules,
                 vpns,
                 notifications,
-            } => self.plan_document(&rules, vpns, notifications),
-            Command::SetTailscaleOn(_) | Command::SwitchTailscale(_) => {
+                tailscale_on_demand,
+            } => {
+                let settings = Config {
+                    rules: RuleSet::default(),
+                    vpns: vpns.into_iter().collect(),
+                    notifications,
+                    tailscale_on_demand,
+                };
+                self.plan_document(&rules, settings)
+            }
+            Command::SetTailscaleOn(_)
+            | Command::SwitchTailscale(_)
+            | Command::ConnectTailscale(_) => {
                 let Some((action, name, detail, risk)) = self.plan_tailscale(&command)? else {
                     return Ok(Plan::nothing(None));
                 };
@@ -274,6 +270,49 @@ impl Engine {
             resolve: vec![id],
         };
         Ok(Plan::new(effect, "rule-undo", detail).about(id))
+    }
+
+    fn plan_enabling(&self, id: RuleId, enabled: bool) -> Result<Plan, CommandError> {
+        let rule = self.config.rules.iter().find(|rule| rule.id == id);
+        let rule = rule.ok_or(CommandError::UnknownRule)?;
+        if rule.enabled == enabled {
+            return Ok(Plan::nothing(Some(id)));
+        }
+        let detail = self.describe(rule);
+        let mut config = self.config.clone();
+        config.rules.set_enabled(id, enabled);
+        let effect = Effect::Configure {
+            config: config.into(),
+            removed: Removed::Keep,
+            resolve: vec![id],
+        };
+        let action = if enabled {
+            "rule-enable"
+        } else {
+            "rule-disable"
+        };
+        Ok(Plan::new(effect, action, detail).about(id))
+    }
+
+    fn plan_turning(&self, id: VpnId, on: bool) -> Result<Plan, CommandError> {
+        let vpn = self.vpns.get(&id).ok_or(CommandError::UnknownVpn)?;
+        let is_on = vpn.state != VpnState::Down;
+        if is_on == on && (on || !vpn.wanted) {
+            return Ok(Plan::nothing(None));
+        }
+        let (action, risk) = if on {
+            (
+                "vpn-on",
+                format!("connecting {} can interrupt open connections", vpn.name),
+            )
+        } else {
+            (
+                "vpn-off",
+                format!("without {} its destinations go out directly", vpn.name),
+            )
+        };
+        let plan = Plan::new(Effect::TurnVpn(id, on), action, vpn.name.clone());
+        Ok(plan.risking(Some(risk)))
     }
 
     fn plan_traffic(&self, id: &VpnId, traffic: Traffic) -> Result<Plan, CommandError> {
@@ -326,21 +365,44 @@ impl Engine {
     }
 
     fn describe(&self, rule: &Rule) -> String {
-        let vpn = self
-            .vpns
-            .get(&rule.vpn)
-            .map_or(&rule.vpn.0, |vpn| &vpn.name);
-        format!("{} → {vpn}", rule.target)
+        format!("{} → {}", rule.target, self.via_name(&rule.via))
     }
 
-    fn plan_add(&self, target: &str, vpn: &VpnId) -> Result<Plan, CommandError> {
-        if !self.vpns.contains_key(vpn) {
-            return Err(CommandError::UnknownVpn);
+    /// What people call it.
+    pub(super) fn via_name(&self, via: &Via) -> String {
+        match via {
+            Via::Vpn(id) => self.vpns.get(id).map_or(&id.0, |vpn| &vpn.name).clone(),
+            Via::Tailscale(id) => {
+                let status = self.tailscale.status.as_ref();
+                let profile = status.and_then(|status| status.profile(id));
+                format!(
+                    "Tailscale · {}",
+                    profile.map_or(&id.0, |profile| &profile.label)
+                )
+            }
         }
+    }
+
+    /// Checks that a rule can go this way.
+    fn check_via(&self, via: &Via) -> Result<(), CommandError> {
+        match via {
+            Via::Vpn(id) if self.vpns.contains_key(id) => Ok(()),
+            Via::Vpn(_) => Err(CommandError::UnknownVpn),
+            Via::Tailscale(id) => {
+                let status = self.tailscale.status.as_ref();
+                let absent = || CommandError::Tailscale(TsError::NotInstalled.to_string());
+                let profile = status.ok_or_else(absent)?.profile(id);
+                profile.map(drop).ok_or(CommandError::UnknownProfile)
+            }
+        }
+    }
+
+    fn plan_add(&self, target: &str, via: &Via) -> Result<Plan, CommandError> {
+        self.check_via(via)?;
         let target: Target = target.parse().map_err(|e| refuse(target, &e))?;
         let mut config = self.config.clone();
         let name = target.to_string();
-        match config.rules.add(target, vpn.clone(), &self.local()) {
+        match config.rules.add(target, via.clone(), &self.local()) {
             Ok((id, warnings)) => {
                 let rule = config.rules.iter().find(|rule| rule.id == id);
                 let detail = rule.map_or_default(|rule| self.describe(rule));
@@ -357,7 +419,7 @@ impl Engine {
                 if config
                     .rules
                     .iter()
-                    .any(|rule| rule.id == id && rule.vpn == *vpn) =>
+                    .any(|rule| rule.id == id && rule.via == *via) =>
             {
                 Ok(Plan::nothing(Some(id)))
             }
@@ -367,37 +429,32 @@ impl Engine {
 
     fn plan_document(
         &self,
-        rules: &[(String, VpnId, bool)],
-        vpns: Vec<(VpnId, VpnConfig)>,
-        notifications: bool,
+        rules: &[(String, Via, bool)],
+        settings: Config,
     ) -> Result<Plan, CommandError> {
-        let mentioned = rules
-            .iter()
-            .map(|(_, vpn, _)| vpn)
-            .chain(vpns.iter().map(|(id, _)| id));
-        if mentioned.into_iter().any(|id| !self.vpns.contains_key(id)) {
+        if settings.vpns.keys().any(|id| !self.vpns.contains_key(id)) {
             return Err(CommandError::UnknownVpn);
         }
+        for (_, via, _) in rules {
+            self.check_via(via)?;
+        }
         let mut parsed = Vec::with_capacity(rules.len());
-        for (text, vpn, enabled) in rules {
+        for (text, via, enabled) in rules {
             let target: Target = text.parse().map_err(|e| refuse(text, &e))?;
-            parsed.push((target, vpn.clone(), *enabled));
+            parsed.push((target, via.clone(), *enabled));
         }
         let replaced = self.config.rules.replaced(parsed, &self.local());
         let (rules, warnings) = replaced.map_err(|(target, e)| refuse(&target.to_string(), &e))?;
-        let all = vpns
-            .iter()
-            .filter(|(_, vpn)| vpn.traffic == Traffic::All)
+        let all = settings
+            .vpns
+            .values()
+            .filter(|vpn| vpn.traffic == Traffic::All)
             .count();
         if all > 1 {
             let reason = "only one VPN can carry all traffic";
             return Err(CommandError::Invalid(reason.to_owned()));
         }
-        let config = Config {
-            rules,
-            vpns: vpns.into_iter().collect(),
-            notifications,
-        };
+        let config = Config { rules, ..settings };
         let mut plan = self.plan_config(config, "config-apply", "");
         plan.outcome.warnings = warnings;
         Ok(plan)
@@ -438,6 +495,7 @@ impl Engine {
         same_vpns
             && self.config.rules == other.rules
             && self.config.notifications == other.notifications
+            && self.config.tailscale_on_demand == other.tailscale_on_demand
     }
 
     // Carrying out
@@ -594,6 +652,8 @@ impl Engine {
 fn refuse(target: &str, error: &RuleError) -> CommandError {
     match error {
         RuleError::Duplicate(_) => CommandError::Duplicate(target.to_owned()),
+        RuleError::OnlyTailscale => CommandError::OnlyTailscale(target.to_owned()),
+        RuleError::TailscaleRange => CommandError::TailscaleRange(target.to_owned()),
         RuleError::Forbidden(_) => CommandError::Forbidden(format!("{target}: {error}")),
         RuleError::Invalid(_) => CommandError::Invalid(format!("{target:?}: {error}")),
     }

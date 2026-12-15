@@ -218,6 +218,15 @@ async fn an_agent_manages_rules() {
         4
     );
 
+    let through = json!({ "target": "app.example.org", "tailscale": "HOME" });
+    assert_eq!(agent.call("rule_add", through).await["changed"], true);
+    assert_eq!(
+        agent.call("status", json!({})).await["rules"][1]["tailscale"],
+        "home"
+    );
+    let both = json!({ "target": "b.example.org", "tailscale": "HOME", "vpn": "office" });
+    assert_eq!(agent.fail("rule_add", both).await["code"], "invalid");
+
     let mut config = agent.call("config_export", json!({})).await;
     config["rules"] = json!([{ "target": "*.example.com", "vpn": "office" }]);
     agent

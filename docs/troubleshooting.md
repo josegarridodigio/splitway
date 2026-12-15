@@ -44,6 +44,19 @@ run `splitway check` with the name.
 The browser may use its own encrypted DNS. Turn that off, or add the exact
 domain.
 
+## A destination of Tailscale does not open
+
+Its line in the menu says why:
+
+- *Off*: opening it turns Tailscale on, unless you turned it off less than 5
+  minutes ago or disabled that in the preferences. Programs that use the address
+  instead of the name do not turn it on.
+- *In use: …*: another account is active, and Tailscale uses one at a time.
+  Change it in the menu.
+- *This account does not reach …*: no device of that account has the address.
+  Two profiles can have the same name and be different networks. Once each has
+  been used, the menu shows the network next to the name.
+
 ## A destination says "Tailscale"
 
 Tailscale's routes come first. Either the active profile announces that network,

@@ -43,13 +43,13 @@ const RuleItem = GObject.registerClass({
         this.add_child(this._remove);
     }
 
-    update(rule, vpns) {
+    update(rule, status) {
         const {gettext: _} = this._t;
         const target = targetText(rule);
-        const line = ruleLine(rule, vpns, this._t);
+        const line = ruleLine(rule, status, this._t);
         this.label.text = target;
         this._state.text = line;
-        this._icon.icon_name = ruleState(rule, vpns, this._t).icon;
+        this._icon.icon_name = ruleState(rule, status, this._t).icon;
         this._remove.accessible_name = _('Remove %s').replace('%s', () => target);
         this.accessible_name = `${target}, ${line}`;
     }
@@ -88,7 +88,8 @@ export class RuleList {
         this.section.destroy();
     }
 
-    update({rules, vpns}) {
+    update(status) {
+        const {rules} = status;
         const current = new Set(rules.map(rule => rule.id));
         for (const [id, item] of this._items) {
             if (!current.has(id)) {
@@ -105,7 +106,7 @@ export class RuleList {
                 this._items.set(rule.id, item);
                 this._list.addMenuItem(item, position);
             }
-            item.update(rule, vpns);
+            item.update(rule, status);
         });
         this._scroll.visible = rules.length > 0;
         this._empty.visible = rules.length === 0;

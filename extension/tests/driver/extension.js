@@ -222,14 +222,38 @@ export default class Driver extends Extension {
         this._key(Clutter.KEY_Return);
         await until('the new profile', () => active() === 'HOME');
 
-        // A drop is announced, and so is the recovery.
+        // A destination of the other Tailscale account.
         const notifier = Main.extensionManager.lookup(UUID).stateObj._notifier;
+        indicator.menu.open();
+        const chooser = indicator._adder._chooser;
+        chooser.setSubmenuShown(true);
+        await this._shot('ways');
+        chooser.menu._getMenuItems().find(item => item.label.text.includes('WORK')).activate(Clutter.get_current_event());
+        indicator._adder._entry.text = 'app.example.org';
+        indicator._adder._add();
+        await until('the new destination', () => client.status.rules.at(-1).target === 'app.example.org');
+        check('it waits for its account', client.status.rules.at(-1).state === 'standby');
+        await this._shot('standby');
+        indicator.menu.close();
+        GLib.file_set_contents(`${this._out}/open`, '');
+        await until('the notice about Tailscale', () => notifier._shown.get('WORK')?.actions.length === 1);
+        await this._shot('needed');
+        notifier._shown.get('WORK').actions[0].activate();
+        await until('its account', () => active() === 'WORK');
+        GLib.file_set_contents(`${this._out}/open`, '');
+        await until('it to go through Tailscale', () => client.status.rules.at(-1).state === 'via-tailscale');
+        indicator.menu.open();
+        await sleep(300);
+        indicator._rules._scroll.vadjustment.value = 1000;
+        await this._shot('via-tailscale');
+
+        // A drop is announced, and so is the recovery.
         const notice = text => indicator._t.gettext(text).replace('%s', 'OFFICE');
         GLib.file_set_contents(`${this._out}/drop`, '');
-        await until('the notice', () => [...notifier._shown.values()][0]?.title === notice('%s is down'));
+        await until('the notice', () => notifier._shown.get('OFFICE')?.title === notice('%s is down'));
         check('the icon changes', client.status.vpns.some(v => v.managed && v.health !== 'healthy'));
         await this._shot('notice');
-        await until('the second notice', () => [...notifier._shown.values()][0]?.title === notice('%s is back'));
+        await until('the second notice', () => notifier._shown.get('OFFICE')?.title === notice('%s is back'));
         check('one notice at a time', notifier._source.notifications.length === 1);
 
         // Leaving with a question in the air must not touch what is gone.
@@ -295,7 +319,7 @@ export default class Driver extends Extension {
         await until('the state', () => client.status);
         const offers = indicator._offers._getMenuItems();
         check('an offer for each VPN', offers.length === 2);
-        check('no row to add yet', !indicator._adder.section.actor.visible);
+        check('only Tailscale to add through', indicator._adder._ways.every(way => way.kind === 'tailscale'));
         await this._shot('fresh');
         offers[1].activate(Clutter.get_current_event());
         await until('the question', () => indicator._dialog);

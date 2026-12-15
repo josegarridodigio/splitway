@@ -5,10 +5,7 @@ use std::net::IpAddr;
 use splitway_api::{API, Check, Path, Probe};
 use splitway_core::{RuleId, Target};
 
-use super::{CommandError, Handle, RuleState, RuleView, Snapshot};
-
-/// The interface Tailscale creates on Linux.
-const TAILSCALE_INTERFACE: &str = "tailscale0";
+use super::{CommandError, Handle, RuleState, RuleView, Snapshot, TAILSCALE_INTERFACE};
 
 impl Handle {
     /// Asks the kernel about a destination, resolving it first if it is a name.
@@ -109,9 +106,11 @@ fn path(probes: &[Probe], snapshot: &Snapshot) -> Path {
 
 fn reason(path: Path, rule: Option<&RuleView>, vpn: Option<&str>, all: &Snapshot) -> String {
     let because = rule.map(|rule| match (rule.state, &rule.cause) {
-        (RuleState::ViaVpn, _) => format!("the rule {} says so", rule.target),
+        (RuleState::ViaVpn | RuleState::ViaTailscale, _) => {
+            format!("the rule {} says so", rule.target)
+        }
         (RuleState::Direct, _) => {
-            let vpn = all.vpns.iter().find(|vpn| vpn.id == rule.vpn);
+            let vpn = all.vpns.iter().find(|vpn| Some(&vpn.id) == rule.via.vpn());
             let name = vpn.map_or("its VPN", |vpn| &vpn.name);
             let managed = vpn.is_some_and(|vpn| vpn.config.managed);
             let why = if managed {

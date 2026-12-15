@@ -6,14 +6,15 @@ import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {Choices} from './choices.js';
-import {errorText} from './format.js';
+import {errorText, warningText, waysOut} from './format.js';
 import {Problem} from './problem.js';
 
 export class Adder {
     constructor(client, t) {
         this._client = client;
         this._t = t;
-        this._vpn = null;
+        this._way = null;
+        this._ways = [];
         this._busy = false;
         const {gettext: _} = t;
         this.section = new PopupMenu.PopupMenuSection();
@@ -49,7 +50,7 @@ export class Adder {
 
         this._chooser = new Choices();
         this._chooser.connect('chosen', (_item, id) => {
-            this._vpn = id;
+            this._way = this._ways.find(way => way.key === id);
             this.update(this._client.status);
         });
         this.section.addMenuItem(this._chooser);
@@ -59,18 +60,18 @@ export class Adder {
         this.section.destroy();
     }
 
-    update({vpns}) {
+    update(status) {
         const {gettext: _} = this._t;
-        const managed = vpns.filter(vpn => vpn.managed);
-        this.section.actor.visible = managed.length > 0;
-        if (!managed.some(vpn => vpn.id === this._vpn))
-            this._vpn = managed[0]?.id ?? null;
-        const chosen = managed.find(vpn => vpn.id === this._vpn);
-        this._chooser.visible = managed.length > 1;
-        if (!chosen)
+        this._ways = waysOut(status);
+        this.section.actor.visible = this._ways.length > 0;
+        const way = this._ways.find(({key}) => key === this._way?.key) ?? this._ways[0] ?? null;
+        this._way = way;
+        if (!way)
             return;
-        this._chooser.label.text = _('Add through %s').replace('%s', () => chosen.name);
-        this._chooser.update(managed.map(({id, name}) => ({id, label: name})), this._vpn);
+        // With a single VPN there is nothing to choose nor to explain.
+        this._chooser.visible = this._ways.length > 1 || way.kind === 'tailscale';
+        this._chooser.label.text = _('Add through %s').replace('%s', () => way.label);
+        this._chooser.update(this._ways.map(({key, label}) => ({id: key, label})), way.key);
     }
 
     async _add() {
@@ -79,11 +80,11 @@ export class Adder {
             return;
         this._busy = true;
         try {
-            const {warnings} = await this._client.addRule(text, this._vpn);
+            const way = this._way;
+            const {warnings} = await this._client.addRule(text, way);
             this._entry.text = '';
-            const {gettext: _} = this._t;
             if (warnings.length > 0)
-                this._problem.say(_('Added. It overlaps your local network, which keeps its own addresses'));
+                this._problem.say(warningText(way, this._t));
         } catch (error) {
             if (error.code === 'Cancelled')
                 return;

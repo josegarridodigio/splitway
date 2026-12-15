@@ -125,6 +125,16 @@ async function run(window) {
     await until('the history', () => pages.activity.list.get_row_at_index(4));
     window.set_visible_page(pages.activity);
     await picture(window, 'history');
+    pages.activity.clear.emit('clicked');
+    await until('the question', dialog);
+    await picture(window, 'clear');
+    const clear = [...descendants(dialog())]
+        .filter(widget => widget instanceof Gtk.Label && widget.label === t.gettext('Clear'))
+        .map(label => label.get_ancestor(Gtk.Button)).find(Boolean);
+    clear.emit('clicked');
+    await until('an empty list', () => !pages.activity.clear.sensitive);
+    check('the history is gone', (await client.history()).changes.length === 0);
+    check('the destinations are not', client.status.rules.length > 0);
 
     // Without a daemon there is a way to start it.
     GLib.file_set_contents(`${out}/stop`, '');

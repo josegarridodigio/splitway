@@ -13,6 +13,10 @@ use crate::INTERFACE;
 pub enum ErrorCode {
     Invalid,
     Forbidden,
+    /// Only Tailscale reaches the destination, and the rule names a VPN.
+    OnlyTailscale,
+    /// A rule for Tailscale takes a name or one address.
+    TailscaleRange,
     Duplicate,
     UnknownVpn,
     UnknownRule,
@@ -30,9 +34,11 @@ pub enum ErrorCode {
 }
 
 /// Every code with its name on D-Bus.
-const NAMES: [(ErrorCode, &str); 15] = [
+const NAMES: [(ErrorCode, &str); 17] = [
     (ErrorCode::Invalid, "Invalid"),
     (ErrorCode::Forbidden, "Forbidden"),
+    (ErrorCode::OnlyTailscale, "OnlyTailscale"),
+    (ErrorCode::TailscaleRange, "TailscaleRange"),
     (ErrorCode::Duplicate, "Duplicate"),
     (ErrorCode::UnknownVpn, "UnknownVpn"),
     (ErrorCode::UnknownRule, "UnknownRule"),
@@ -74,6 +80,11 @@ impl ErrorCode {
                  or a wildcard like *.example.com."
             }
             Self::Forbidden => "Choose a narrower destination that leaves out the local network.",
+            Self::OnlyTailscale => {
+                "Add it with `--tailscale PROFILE`, or with `tailscale` in MCP. `splitway tailscale \
+                 status` lists the profiles."
+            }
+            Self::TailscaleRange => "Use a name, a wildcard like *.example.com or one address.",
             Self::Duplicate => "Remove the existing rule first, or keep it as it is.",
             Self::UnknownVpn => "List the VPNs with `splitway vpn list`.",
             Self::UnknownRule => "List the rules with `splitway rule list`.",

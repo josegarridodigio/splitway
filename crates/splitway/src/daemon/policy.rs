@@ -8,11 +8,11 @@ use std::{
 };
 
 use async_trait::async_trait;
-use splitway_core::{DomainName, RuleId, RuleSet, VpnId, match_name};
+use splitway_core::{DomainName, RuleId, RuleSet, TsProfileId, VpnId, is_within, match_name};
 use splitway_dns::{Policy, Route, Upstream};
 use tokio::sync::{mpsc, oneshot};
 
-use super::Input;
+use super::{Input, TAILSCALE_INTERFACE};
 
 /// The state of routing that answers depend on.
 #[derive(Debug, Default)]
@@ -23,6 +23,29 @@ pub(super) struct Routing {
     /// Every managed VPN, with its servers while it is healthy.
     pub(super) vpns: BTreeMap<VpnId, VpnDns>,
     pub(super) physical: Option<Upstream>,
+    /// The Tailscale profile in use.
+    pub(super) tailscale: Option<TsDns>,
+}
+
+/// What Tailscale resolves by itself.
+#[derive(Debug)]
+pub(super) struct TsDns {
+    pub(super) profile: TsProfileId,
+    pub(super) suffixes: Vec<DomainName>,
+}
+
+impl TsDns {
+    /// Its server, for the names only it knows.
+    fn upstream(&self, name: &DomainName) -> Option<Upstream> {
+        let known = self
+            .suffixes
+            .iter()
+            .any(|own| is_within(name, own.as_str()));
+        known.then(|| Upstream {
+            servers: vec![([100, 100, 100, 100], 53).into()],
+            interface: TAILSCALE_INTERFACE.to_owned(),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -66,7 +89,15 @@ impl Policy for DaemonPolicy {
     fn classify(&self, name: &DomainName) -> Route {
         self.read(|routing| {
             let rule = match_name(&routing.rules, name);
-            let found = rule.and_then(|rule| Some((rule.id, routing.vpns.get(&rule.vpn)?)));
+            if let Some((rule, profile)) = rule.and_then(|r| Some((r.id, r.via.tailscale()?))) {
+                let dns = routing
+                    .tailscale
+                    .as_ref()
+                    .filter(|dns| dns.profile == *profile);
+                let upstream = dns.and_then(|dns| dns.upstream(name));
+                return Route::Tailscale { rule, upstream };
+            }
+            let found = rule.and_then(|r| Some((r.id, routing.vpns.get(r.via.vpn()?)?)));
             if let Some((rule, dns)) = found {
                 let (upstream, has_ipv6) = (dns.upstream.clone(), dns.has_ipv6);
                 return Route::Vpn {
@@ -85,6 +116,16 @@ impl Policy for DaemonPolicy {
 
     fn physical(&self) -> Option<Upstream> {
         self.read(|routing| routing.physical.clone())
+    }
+
+    async fn wanted(&self, rule: RuleId) {
+        let Some(input) = self.input.upgrade() else {
+            return;
+        };
+        let (done, ready) = oneshot::channel();
+        if input.send(Input::Wanted(rule, done)).await.is_ok() {
+            let _ = ready.await;
+        }
     }
 
     async fn learned(&self, rule: RuleId, addresses: &[(IpAddr, Duration)]) {

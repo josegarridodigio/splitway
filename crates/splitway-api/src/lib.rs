@@ -11,8 +11,8 @@ pub use client::{Call, Client, Options};
 pub use error::{ApiError, ErrorCode};
 pub use types::{
     API, Activity, Cause, Change, Check, ConfigDocument, DoctorCheck, DoctorReport, Failure,
-    History, Origin, Path, Probe, Rule, RuleDocument, RuleState, Status, Tailscale,
-    TailscaleProfile, TailscaleState, Traffic, Vpn, VpnDocument, VpnHealth, schemas,
+    History, Notice, NoticeKind, Origin, Path, Probe, Rule, RuleDocument, RuleState, Status,
+    Tailscale, TailscaleProfile, TailscaleState, Traffic, Vpn, VpnDocument, VpnHealth, schemas,
 };
 
 pub const BUS_NAME: &str = "io.github.josegarridodigio.Splitway1";

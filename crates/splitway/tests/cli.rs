@@ -87,6 +87,18 @@ async fn exit_codes_match_the_documentation() {
         (&["rule", "remove", "nope.example.com"], "unknown-rule", 4),
         (&["rule", "undo"], "nothing-to-undo", 4),
         (&["tailscale", "switch", "nope"], "unknown-profile", 4),
+        (&["tailscale", "up", "HOME"], "needs-confirmation", 5),
+        (&["rule", "add", "100.64.0.9"], "only-tailscale", 4),
+        (
+            &["rule", "add", "a.example.org", "--tailscale", "nope"],
+            "unknown-profile",
+            4,
+        ),
+        (
+            &["rule", "add", "203.0.113.0/24", "--tailscale", "home"],
+            "tailscale-range",
+            4,
+        ),
         (&["vpn", "off", "office"], "needs-confirmation", 5),
         (
             &["vpn", "traffic", "office", "all"],
@@ -143,6 +155,9 @@ async fn every_reading_command_matches_its_schema() {
     );
     let (history, _) = bus.json("history", &["history"]).await;
     assert_eq!(history["changes"].as_array().unwrap().len(), 1);
+    let (empty, _) = bus.json("history", &["history", "clear"]).await;
+    assert_eq!(empty["changes"], json!([]));
+    assert_eq!(rig.daemon.history().await, []);
     let (_, code) = bus.json("config", &["config", "export"]).await;
     assert_eq!(code, 0);
     let (change, _) = bus
@@ -284,5 +299,48 @@ async fn doctor_reports_without_personal_data() {
     assert_eq!(
         (schemas["schemas"].as_object().unwrap().len(), code),
         (7, Some(0))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rules_through_tailscale_from_the_command_line() {
+    let bus = PrivateBus::start();
+    let (rig, _connection) = bus.daemon(&[]).await;
+    let add = ["rule", "add", "app.example.org", "--tailscale", "HOME"];
+    let (added, code) = bus.json("change", &add).await;
+    assert_eq!((&added["changed"], code), (&json!(true), 0));
+    let (status, _) = bus.json("status", &["status"]).await;
+    let rule = &status["rules"][0];
+    assert_eq!(
+        (&rule["tailscale"], &rule["vpn"]),
+        (&json!("home"), &json!(null))
+    );
+    assert_eq!(rule["state"], "standby");
+    let text = String::from_utf8(bus.run(&["rule", "list"]).await.stdout).unwrap();
+    assert!(
+        text.contains("Tailscale · HOME") && text.contains("WORK is in use"),
+        "{text}"
+    );
+
+    // It survives a round trip of the whole configuration.
+    let exported = bus.run(&["config", "export"]).await.stdout;
+    let file = bus.home.path().join("config.json");
+    std::fs::write(&file, exported).unwrap();
+    let (same, _) = bus
+        .json("change", &["config", "apply", file.to_str().unwrap()])
+        .await;
+    assert_eq!(same["changed"], false);
+
+    let (_, code) = bus.json("change", &["notifications", "off"]).await;
+    assert_eq!((code, rig.snapshot().notifications), (0, false));
+    let (_, code) = bus.json("change", &["tailscale", "on-demand", "off"]).await;
+    assert_eq!((code, rig.snapshot().tailscale_on_demand), (0, false));
+    let (_, code) = bus
+        .json("change", &["--yes", "tailscale", "up", "HOME"])
+        .await;
+    assert_eq!(code, 0);
+    assert_eq!(
+        rig.snapshot().tailscale.unwrap().active().unwrap().label,
+        "HOME"
     );
 }

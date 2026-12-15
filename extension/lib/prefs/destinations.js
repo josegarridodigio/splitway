@@ -1,10 +1,10 @@
-// The page with the destinations that use a VPN.
+// The page with the destinations that use a VPN or Tailscale.
 
 import Adw from 'gi://Adw';
 import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 
-import {ruleLine, ruleState, targetText} from '../format.js';
+import {ruleLine, ruleState, targetText, warningText, waysOut} from '../format.js';
 import {DaemonPage, Follower, Rows, boxedList} from './common.js';
 
 export const DestinationsPage = GObject.registerClass(
@@ -12,8 +12,8 @@ class DestinationsPage extends DaemonPage {
     constructor(context) {
         const {gettext: _} = context.t;
         super(context, {name: 'destinations', title: _('Destinations'), icon_name: 'view-list-symbolic'});
-        this._vpns = [];
-        this._managed = [];
+        this._status = null;
+        this._ways = [];
 
         this._adder = new Adw.PreferencesGroup({
             title: _('Add a destination'),
@@ -21,29 +21,31 @@ class DestinationsPage extends DaemonPage {
         });
         this.entry = new Adw.EntryRow({title: _('Domain or address'), show_apply_button: true});
         this.entry.connect('apply', () => this._add());
-        this._vpn = new Adw.ComboRow({title: _('Through')});
+        this._way = new Adw.ComboRow({title: _('Through')});
         this._adder.add(this.entry);
-        this._adder.add(this._vpn);
+        this._adder.add(this._way);
         this.addGroup(this._adder);
 
-        this._group = new Adw.PreferencesGroup({title: _('Destinations that use a VPN')});
+        this._group = new Adw.PreferencesGroup({title: _('Chosen destinations')});
         const list = boxedList();
         this.rows = new Rows(list, rule => this._createRow(rule));
         this._group.add(list);
         this.addGroup(this._group);
     }
 
-    update({rules, vpns}) {
+    update(status) {
         const {gettext: _} = this.context.t;
-        this._vpns = vpns;
-        const managed = vpns.filter(vpn => vpn.managed);
-        const names = list => list.map(vpn => `${vpn.id} ${vpn.name}`).join();
-        if (names(managed) !== names(this._managed)) {
-            this._managed = managed;
-            this._vpn.model = Gtk.StringList.new(managed.map(vpn => vpn.name));
+        const {rules} = status;
+        this._status = status;
+        const ways = waysOut(status);
+        if (JSON.stringify(ways) !== JSON.stringify(this._ways)) {
+            const chosen = this._ways[this._way.selected]?.key;
+            this._ways = ways;
+            this._way.model = Gtk.StringList.new(ways.map(way => way.label));
+            this._way.selected = Math.max(0, ways.findIndex(way => way.key === chosen));
         }
-        this._vpn.visible = managed.length > 1;
-        this._adder.sensitive = managed.length > 0;
+        this._way.visible = ways.length > 1 || ways[0]?.kind === 'tailscale';
+        this._adder.sensitive = ways.length > 0;
         this.rows.update(rules);
         this._group.description = rules.length > 0
             ? _('Everything else goes out directly. The first of two equal destinations wins.')
@@ -52,11 +54,18 @@ class DestinationsPage extends DaemonPage {
 
     async _add() {
         const text = this.entry.text.trim();
-        const vpn = this._managed[this._vpn.selected];
-        if (!text || !vpn)
+        const way = this._ways[this._way.selected];
+        if (!text || !way)
             return;
-        if (await this.context.attempt(() => this.context.client.addRule(text, vpn.id)))
-            this._clear();
+        let warnings = [];
+        const added = await this.context.attempt(async () => {
+            ({warnings} = await this.context.client.addRule(text, way));
+        });
+        if (!added)
+            return;
+        this._clear();
+        if (warnings.length > 0)
+            this.context.toast(warningText(way, this.context.t));
     }
 
     _clear() {
@@ -87,9 +96,9 @@ class DestinationsPage extends DaemonPage {
         row.add_suffix(remove);
 
         const update = rule => {
-            const {icon: name} = ruleState(rule, this._vpns, t);
+            const {icon: name} = ruleState(rule, this._status, t);
             row.title = targetText(rule);
-            row.subtitle = ruleLine(rule, this._vpns, t);
+            row.subtitle = ruleLine(rule, this._status, t);
             icon.icon_name = name;
             follower.follow(rule.enabled);
             remove.tooltip_text = _('Remove %s').replace('%s', () => row.title);

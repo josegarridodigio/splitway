@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures_util::{StreamExt, stream::BoxStream};
-use splitway_core::{Config, DomainName, LocalNet, Rule, RuleId, Target, VpnId};
+use splitway_core::{Config, DomainName, LocalNet, Rule, RuleId, Target, Via, VpnId};
 use splitway_nm::{DnsScope, FailReason, Network, NmEvent, Physical, VpnState};
 use tokio::{
     sync::{broadcast, mpsc, watch},
@@ -202,6 +202,7 @@ impl Engine {
         let mut next = self.refresh_names_at.min(self.expire_at);
         next = self.sync_at.map_or(next, |at| at.min(next));
         next = self.tailscale.poll_at.map_or(next, |at| at.min(next));
+        next = self.tailscale.look_at.map_or(next, |at| at.min(next));
         for vpn in self.vpns.values() {
             if !self.suspended {
                 next = vpn.retry_at.map_or(next, |at| at.min(next));
@@ -223,6 +224,9 @@ impl Engine {
         }
         self.reconnect_due().await;
         self.poll_tailscale_due();
+        if due(self.tailscale.look_at) {
+            self.look_at_tailscale().await;
+        }
         self.announce_outages();
         self.probe_due();
         if due(Some(self.refresh_names_at)) {
@@ -231,6 +235,7 @@ impl Engine {
         }
         if due(Some(self.expire_at)) {
             self.expire_at = Instant::now() + EXPIRE;
+            self.forget_old_changes();
             self.expire().await;
         }
     }
@@ -307,11 +312,7 @@ impl Engine {
     /// rule, only its own name.
     pub(super) fn refresh_names(&self, only: Option<RuleId>) {
         let rules = self.config.rules.iter().filter(|rule| {
-            let managed = self
-                .vpns
-                .get(&rule.vpn)
-                .is_some_and(|vpn| vpn.config.managed);
-            rule.enabled && managed && only.is_none_or(|id| id == rule.id)
+            rule.enabled && self.handles(rule) && only.is_none_or(|id| id == rule.id)
         });
         let names: Vec<DomainName> = rules
             .filter_map(|rule| match &rule.target {
@@ -426,17 +427,32 @@ impl Engine {
     async fn receive(&mut self, input: Input) {
         match input {
             Input::Request(request, reply) => self.execute(request, reply).await,
+            Input::ClearHistory(done) => {
+                self.state.history.clear();
+                self.store();
+                let _ = done.send(());
+            }
+            Input::Wanted(rule, done) => self.tailscale_wanted(rule, done).await,
             Input::History(reply) => {
+                self.forget_old_changes();
                 let _ = reply.send(self.state.history.clone());
             }
             Input::Learned(rule, addresses, routed) => {
-                if self.config.rules.iter().any(|r| r.id == rule && r.enabled) {
-                    for (ip, ttl) in addresses {
-                        self.state.learned.observe(rule, ip, ttl, SystemTime::now());
-                    }
-                    self.apply().await;
+                let Some(via) = self.config.rules.enabled(rule).map(|rule| rule.via.clone()) else {
+                    return;
+                };
+                for (ip, ttl) in &addresses {
+                    self.state
+                        .learned
+                        .observe(rule, *ip, *ttl, SystemTime::now());
                 }
-                let _ = routed.send(());
+                self.apply().await;
+                if let Via::Tailscale(profile) = via {
+                    let addresses = addresses.into_iter().map(|(ip, _)| ip).collect();
+                    self.wait_for_tailscale(profile, addresses, routed);
+                } else {
+                    let _ = routed.send(());
+                }
             }
             Input::Probed {
                 vpn: id,
@@ -473,7 +489,8 @@ impl Engine {
                 status,
                 action,
             } => {
-                self.tailscale_answered(turn, status, action).await;
+                self.tailscale_answered(turn, status, action.map(|action| *action))
+                    .await;
             }
             // Handled by the loop, which ends with it.
             Input::Shutdown(_) => {}

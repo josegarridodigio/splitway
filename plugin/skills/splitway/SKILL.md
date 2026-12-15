@@ -29,6 +29,11 @@ does the same with `--json`.
 Prefer the narrowest rule that does the job. A domain is better than its
 address, because Splitway follows the address when it changes.
 
+If the destination is a device of a Tailscale network (a 100.x address or a
+`ts.net` name), add it with `tailscale` set to a profile from `status`, not with
+a VPN. Opening it turns Tailscale on. If another profile is in use, changing it
+needs the user.
+
 To send everything, use `vpn_set_traffic` with `all` instead of a wide rule, and
 `chosen` to go back. `carries_all` in `status` says whether it is so right now.
 
@@ -50,6 +55,8 @@ even when the task seems to need it.
 | `direct` | Its VPN is down or not managed | Offer to connect it |
 | `pending` | No address known yet | `check` the name once |
 | `conflict` | An earlier rule wins | Show both and ask |
+| `via-tailscale` | It uses its Tailscale account | Nothing |
+| `standby` | Its Tailscale account is not in use; `detail` says why | Open it if Tailscale is off; ask before changing account |
 | `shadowed` | Tailscale takes it first | Explain; another profile may not |
 | `error` | `detail` says why | Run `doctor` |
 

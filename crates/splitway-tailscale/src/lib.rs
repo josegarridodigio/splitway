@@ -7,19 +7,20 @@ mod cli;
 
 use async_trait::async_trait;
 use ipnet::IpNet;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use splitway_core::DomainName;
+pub use splitway_core::TsProfileId;
 
 pub use cli::TailscaleCli;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TsProfileId(pub String);
 
 /// An account Tailscale is logged in to. One at most is active.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TsProfile {
     pub id: TsProfileId,
+    /// Different for each profile.
     pub label: String,
+    /// The label without what had to be added, if another profile shares it.
+    pub shared_label: Option<String>,
     pub active: bool,
 }
 
@@ -38,6 +39,8 @@ pub enum TsState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TsStatus {
     pub state: TsState,
+    /// The domain of the active profile's network.
+    pub tailnet: Option<String>,
     pub profiles: Vec<TsProfile>,
     /// Whether this user may turn it on and off without a password.
     pub can_control: bool,
@@ -49,6 +52,21 @@ pub struct TsStatus {
     pub dns_suffixes: Vec<DomainName>,
 }
 
+impl TsStatus {
+    pub fn active(&self) -> Option<&TsProfile> {
+        self.profiles.iter().find(|profile| profile.active)
+    }
+
+    pub fn profile(&self, id: &TsProfileId) -> Option<&TsProfile> {
+        self.profiles.iter().find(|profile| profile.id == *id)
+    }
+
+    /// Whether connections go through this profile now.
+    pub fn uses(&self, id: &TsProfileId) -> bool {
+        self.state == TsState::Running && self.active().is_some_and(|active| active.id == *id)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TsError {
     #[error("Tailscale is not installed")]
@@ -57,6 +75,10 @@ pub enum TsError {
     Timeout,
     #[error("Tailscale: {0}")]
     Failed(String),
+    #[error("another Tailscale profile is in use")]
+    InUse,
+    #[error("the Tailscale profile has to log in again")]
+    NeedsLogin,
     #[error("Tailscale answered in an unknown format")]
     Format,
 }

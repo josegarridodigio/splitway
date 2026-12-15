@@ -4,7 +4,8 @@ use std::{collections::BTreeSet, net::IpAddr};
 
 use ipnet::IpNet;
 use splitway_api::Cause;
-use splitway_core::{Issue, RoutePlan, Rule, Target, VpnId};
+use splitway_core::{Issue, RoutePlan, Rule, Target, Via, VpnId};
+use splitway_tailscale::TsState;
 use tokio::time::Instant;
 
 use super::{
@@ -26,7 +27,7 @@ impl Engine {
             RuleView {
                 id: rule.id,
                 target: rule.target.to_string(),
-                vpn: rule.vpn.clone(),
+                via: rule.via.clone(),
                 enabled: rule.enabled,
                 state,
                 cause,
@@ -49,6 +50,7 @@ impl Engine {
             tailscale: self.tailscale.status.clone(),
             direct_interface: self.physical.as_ref().map(|p| p.interface.clone()),
             notifications: self.config.notifications,
+            tailscale_on_demand: self.config.tailscale_on_demand,
             can_undo: self.removed.is_some(),
         };
         self.out.publish.send_if_modified(|current| {
@@ -99,11 +101,7 @@ impl Engine {
                 let winner = self.config.rules.iter().find(|r| r.id == *winner);
                 let cause = winner.map(|winner| Cause::EarlierRule {
                     target: winner.target.to_string(),
-                    vpn: self
-                        .vpns
-                        .get(&winner.vpn)
-                        .map_or(&winner.vpn.0, |vpn| &vpn.name)
-                        .clone(),
+                    vpn: self.via_name(&winner.via),
                 });
                 return (RuleState::Conflict, cause);
             }
@@ -117,13 +115,24 @@ impl Engine {
                 );
             }
             Some(Issue::ShadowedByTailscale { exit_node }) => {
+                let status = self.tailscale.status.as_ref();
+                let running = status.is_some_and(|status| status.state == TsState::Running);
                 let exit_node = exit_node.clone();
-                let cause = exit_node.map_or(Cause::Tailscale, |node| Cause::ExitNode { node });
+                let cause = exit_node.map(|node| Cause::ExitNode { node });
+                let cause = cause.unwrap_or(if running {
+                    Cause::Tailscale
+                } else {
+                    Cause::TailscaleAddress
+                });
                 return (RuleState::Shadowed, Some(cause));
             }
             None => {}
         }
-        let Some(vpn) = self.vpns.get(&rule.vpn) else {
+        let id = match &rule.via {
+            Via::Vpn(id) => id,
+            Via::Tailscale(profile) => return self.tailscale_rule_state(rule, profile),
+        };
+        let Some(vpn) = self.vpns.get(id) else {
             return (RuleState::Error, Some(Cause::VpnMissing));
         };
         let (true, Some(tunnel)) = (vpn.is_healthy(), vpn.tunnel()) else {
@@ -132,7 +141,7 @@ impl Engine {
         let destinations: Vec<IpAddr> = match &rule.target {
             // Part of a range can belong to another VPN, so ask about a part that is ours.
             Target::Net(range) => {
-                let applied = self.state.applied.get(&rule.vpn);
+                let applied = self.state.applied.get(id);
                 let routes = applied.into_iter().flat_map(|applied| &applied.routes);
                 let pushed = vpn.pushed.iter();
                 routes
@@ -144,7 +153,7 @@ impl Engine {
             }
             _ => self.state.learned.addresses(rule.id).collect(),
         };
-        if destinations.is_empty() || self.refused.contains(&rule.vpn) {
+        if destinations.is_empty() || self.refused.contains(id) {
             return (RuleState::Pending, None);
         }
         for address in destinations {
@@ -153,7 +162,7 @@ impl Engine {
                 Ok(interface) => Cause::OtherInterface { address, interface },
                 Err(_) => Cause::NoRoute { address },
             };
-            broken.insert(rule.vpn.clone());
+            broken.insert(id.clone());
             return (RuleState::Error, Some(cause));
         }
         (RuleState::ViaVpn, None)

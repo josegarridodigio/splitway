@@ -9,7 +9,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Rule, RuleError, RuleId, RuleSet, VpnId};
+use crate::{Rule, RuleError, RuleId, RuleSet, TsProfileId, Via, VpnId};
 
 const VERSION: u32 = 1;
 
@@ -18,6 +18,8 @@ pub struct Config {
     pub rules: RuleSet,
     pub vpns: BTreeMap<VpnId, VpnConfig>,
     pub notifications: bool,
+    /// Whether opening a destination turns Tailscale on, if it is off.
+    pub tailscale_on_demand: bool,
 }
 
 /// How Splitway treats one VPN.
@@ -60,6 +62,8 @@ struct ConfigFile {
     version: u32,
     #[serde(default = "enabled")]
     notifications: bool,
+    #[serde(default = "enabled")]
+    tailscale_on_demand: bool,
     #[serde(default)]
     vpns: BTreeMap<VpnId, VpnConfig>,
     #[serde(default)]
@@ -71,7 +75,11 @@ struct ConfigFile {
 struct RuleEntry {
     id: RuleId,
     target: String,
-    vpn: VpnId,
+    // One of the two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vpn: Option<VpnId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tailscale: Option<TsProfileId>,
     #[serde(default = "enabled")]
     enabled: bool,
 }
@@ -86,6 +94,7 @@ impl Default for Config {
             rules: RuleSet::default(),
             vpns: BTreeMap::new(),
             notifications: true,
+            tailscale_on_demand: true,
         }
     }
 }
@@ -109,10 +118,18 @@ impl Config {
         for raw in file.rules {
             let error = |e| ConfigError::Rule(raw.target.clone(), e);
             let target = raw.target.parse().map_err(error)?;
+            let via = match (raw.vpn, raw.tailscale) {
+                (Some(vpn), None) => Via::Vpn(vpn),
+                (None, Some(profile)) => Via::Tailscale(profile),
+                _ => {
+                    let reason = "it needs either a VPN or a Tailscale profile";
+                    return Err(error(RuleError::Invalid(reason.to_owned())));
+                }
+            };
             let rule = Rule {
                 id: raw.id,
                 target,
-                vpn: raw.vpn,
+                via,
                 enabled: raw.enabled,
             };
             rules.load(rule).map_err(error)?;
@@ -121,6 +138,7 @@ impl Config {
             rules,
             vpns: file.vpns,
             notifications: file.notifications,
+            tailscale_on_demand: file.tailscale_on_demand,
         })
     }
 
@@ -132,6 +150,7 @@ impl Config {
         let file = ConfigFile {
             version: VERSION,
             notifications: self.notifications,
+            tailscale_on_demand: self.tailscale_on_demand,
             vpns: self.vpns.clone(),
             rules: self
                 .rules
@@ -139,7 +158,8 @@ impl Config {
                 .map(|r| RuleEntry {
                     id: r.id,
                     target: r.target.to_string(),
-                    vpn: r.vpn.clone(),
+                    vpn: r.via.vpn().cloned(),
+                    tailscale: r.via.tailscale().cloned(),
                     enabled: r.enabled,
                 })
                 .collect(),
@@ -260,5 +280,30 @@ mod tests {
         fs::write(&path, text).unwrap();
         let config = Config::load(&path).unwrap();
         assert_eq!(config.vpns[&VpnId("x".into())].traffic, Traffic::Chosen);
+    }
+
+    #[test]
+    fn a_rule_goes_through_a_vpn_or_a_tailscale_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut config = Config {
+            tailscale_on_demand: false,
+            ..Config::default()
+        };
+        let (target, home) = ("a.example.com".parse().unwrap(), TsProfileId("home".into()));
+        config
+            .rules
+            .add(target, home, &LocalNet::default())
+            .unwrap();
+        config.save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap(), config);
+        for via in ["", "vpn = \"x\"\ntailscale = \"y\"\n"] {
+            let text = format!("version = 1\n[[rules]]\nid = 1\ntarget = \"a.example.com\"\n{via}");
+            fs::write(&path, text).unwrap();
+            assert!(
+                matches!(Config::load(&path), Err(ConfigError::Rule(..))),
+                "{via}"
+            );
+        }
     }
 }

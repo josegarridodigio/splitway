@@ -20,6 +20,8 @@ pub struct Status {
     /// The interface unlisted traffic leaves through.
     pub direct_interface: Option<String>,
     pub notifications: bool,
+    /// Whether opening a destination turns Tailscale on, if it is off.
+    pub tailscale_on_demand: bool,
     /// Whether a removed rule can be brought back.
     pub can_undo: bool,
 }
@@ -29,8 +31,10 @@ pub struct Rule {
     pub id: u64,
     /// An address range, a domain or a wildcard such as `*.example.com`.
     pub target: String,
-    /// The id of its VPN.
-    pub vpn: String,
+    /// The id of its VPN, unless it goes through Tailscale.
+    pub vpn: Option<String>,
+    /// The id of its Tailscale profile, unless it goes through a VPN.
+    pub tailscale: Option<String>,
     pub enabled: bool,
     pub state: RuleState,
     /// Why it is in that state, when there is something to explain.
@@ -58,6 +62,24 @@ pub enum Cause {
     VpnMissing,
     /// Tailscale routes or resolves the destination by itself.
     Tailscale,
+    /// It leads to an address only Tailscale reaches, and the rule names a VPN.
+    TailscaleAddress,
+    TailscaleMissing,
+    /// The profile was removed from Tailscale.
+    ProfileMissing,
+    /// Only Tailscale itself can take the user through this.
+    TailscaleLogin,
+    /// Tailscale is off. Asking for the name turns it on, if that is allowed.
+    TailscaleOff,
+    /// Tailscale uses another account, and only one works at a time.
+    OtherAccount {
+        wanted: String,
+        in_use: String,
+    },
+    /// No device of the account has the address or shares it.
+    OutOfReach {
+        address: IpAddr,
+    },
     /// Tailscale sends all traffic through one device.
     ExitNode {
         node: String,
@@ -87,6 +109,22 @@ impl fmt::Display for Cause {
             }
             Self::VpnMissing => f.write_str("its VPN no longer exists"),
             Self::Tailscale => f.write_str("Tailscale already routes or resolves it"),
+            Self::TailscaleAddress => {
+                f.write_str("only Tailscale reaches its address: add it with a Tailscale profile")
+            }
+            Self::TailscaleMissing => f.write_str("Tailscale is not installed"),
+            Self::ProfileMissing => f.write_str("its Tailscale profile no longer exists"),
+            Self::TailscaleLogin => f.write_str("its Tailscale profile has to log in again"),
+            Self::TailscaleOff => f.write_str("Tailscale is off"),
+            Self::OtherAccount { wanted, in_use } => {
+                write!(
+                    f,
+                    "it needs Tailscale with {wanted}, and {in_use} is in use"
+                )
+            }
+            Self::OutOfReach { address } => {
+                write!(f, "no device of its Tailscale profile shares {address}")
+            }
             Self::ExitNode { node } => write!(f, "Tailscale sends all traffic through {node}"),
             Self::OtherInterface { address, interface } => {
                 write!(f, "{address} leaves through {interface}")
@@ -102,6 +140,10 @@ pub enum RuleState {
     Disabled,
     /// The kernel confirmed that it uses the VPN.
     ViaVpn,
+    /// The kernel confirmed that it uses Tailscale, with the account of the rule.
+    ViaTailscale,
+    /// Its Tailscale account is not in use now.
+    Standby,
     /// The VPN is down or not managed, so the destination goes out directly.
     Direct,
     /// No address is known yet, or its route is not in place yet.
@@ -244,6 +286,9 @@ pub struct ConfigDocument {
     pub api: u32,
     #[serde(default = "yes")]
     pub notifications: bool,
+    /// Whether opening a destination turns Tailscale on, if it is off.
+    #[serde(default = "yes")]
+    pub tailscale_on_demand: bool,
     /// VPNs left out are not managed.
     #[serde(default)]
     pub vpns: Vec<VpnDocument>,
@@ -270,7 +315,12 @@ pub struct VpnDocument {
 #[serde(deny_unknown_fields)]
 pub struct RuleDocument {
     pub target: String,
-    pub vpn: String,
+    /// The id of a VPN, or its name if no other has it. Either this or `tailscale`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vpn: Option<String>,
+    /// The id or the label of a Tailscale profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale: Option<String>,
     #[serde(default = "yes")]
     pub enabled: bool,
 }
@@ -288,6 +338,8 @@ pub enum Origin {
     Mcp,
     /// The desktop's own network menu.
     System,
+    /// Splitway itself, because a program opened a destination.
+    OnDemand,
     /// Another program on the session bus.
     #[default]
     Other,
@@ -301,6 +353,37 @@ pub struct Activity {
     pub origin: Origin,
     pub action: String,
     pub detail: String,
+}
+
+/// Something worth interrupting the user for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    pub kind: NoticeKind,
+    /// The VPN or the Tailscale profile. Treat it as data.
+    pub name: String,
+    /// The destination someone opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    /// The id to connect Tailscale with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// The Tailscale profile that would have to stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_use: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NoticeKind {
+    VpnLost,
+    VpnBack,
+    AuthFailed,
+    /// Someone connected it from outside, so now it carries all traffic.
+    AllTraffic,
+    /// Opening a destination turned Tailscale on.
+    TailscaleOn,
+    /// Someone opened a destination whose account is not in use.
+    TailscaleNeeded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

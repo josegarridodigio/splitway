@@ -1,7 +1,8 @@
 # Splitway design
 
 Status: approved on 2026-12-15. Amended the same day: Tailscale with several
-profiles, full control by AI agents, and a choice of traffic for each VPN.
+profiles, full control by AI agents, a choice of traffic for each VPN, and rules that use
+Tailscale.
 
 ## Intent
 
@@ -29,9 +30,10 @@ directly.
 - A kill switch, or any security guarantee that traffic stays in the VPN.
 - Per-application routing, or desktops other than GNOME.
 - Creating VPN profiles or editing credentials: the menu opens GNOME Settings.
-- WireGuard and Tailscale as rule targets in v1. Tailscale only carries other
-  destinations through a device that advertises them. v1 targets NetworkManager
-  `vpn` profiles and is tested with OpenVPN.
+- WireGuard in v1, which targets NetworkManager `vpn` profiles and is tested with
+  OpenVPN.
+- Making Tailscale carry what its network does not. It only reaches its own
+  devices and what they share.
 
 ## Anti-goals
 
@@ -44,7 +46,9 @@ directly.
 - Rust wherever possible; the whole repository in English; best practices,
   with Sluice as the reference project.
 - Direct fallback plus notification when the VPN is down.
-- Tailscale: coexistence and control in v1. Several profiles must be supported.
+- Tailscale: coexistence, control, and destinations that use one of its accounts.
+  Several profiles must be supported. It turns on by itself when it is off, and
+  never replaces an account in use without asking.
 - An agent must be able to manage the whole configuration.
 - Professional quality over speed of development: no patches and no shortcuts.
   A requirement is never lowered to save work.
@@ -107,7 +111,8 @@ Cargo workspace, mirroring Sluice:
 
 ### Rules
 
-- A rule is a target plus a VPN profile UUID, and can be disabled.
+- A rule is a target plus a VPN profile UUID or a Tailscale profile ID, and can
+  be disabled.
 - `example.com` matches only itself. `*.example.com` matches every subdomain
   at any depth, not the apex. International names are stored as punycode.
 - For names, an exact domain beats a wildcard, and a longer wildcard beats a
@@ -186,7 +191,7 @@ Cargo workspace, mirroring Sluice:
 ### Tailscale
 
 - Everything goes through the `tailscale` command and its JSON output: `status`,
-  `up`, `down`, `switch` and `debug prefs`. If it is not installed, the section
+  `up`, `down`, `switch`, `get` and `dns status`. If it is not installed, the section
   is hidden. Splitway never changes its routes, DNS or preferences.
 - Tailscale allows its operator user to control it without a password. Without
   that permission the controls are read-only, with an explanation.
@@ -194,7 +199,8 @@ Cargo workspace, mirroring Sluice:
   asks for confirmation because it drops the current tailnet, and shows a
   connecting state. A profile that needs a login says so and links to Tailscale.
 - Profiles are identified by their ID. Labels use the tailnet name, plus the
-  account when two profiles share a tailnet. Key material is never read.
+  account when two profiles share a tailnet. Two profiles can share both and be
+  different networks, so the MagicDNS suffix of each one is remembered once seen. Key material is never read.
 - Tailscale's routes take priority over Splitway's. The reserved set is
   `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, the subnet routes accepted by the
   active profile and its MagicDNS suffix. A rule inside the fixed ranges or
@@ -204,6 +210,21 @@ Cargo workspace, mirroring Sluice:
   shadowed under one profile and work under another. Rules are not per profile.
 - An active exit node captures all traffic, including listed destinations. The
   menu and the CLI say so and name the cause.
+- A rule can name a Tailscale profile. Tailscale does the routing; Splitway sees
+  that the account is in use and confirms the path with the kernel. Such rules
+  take names and single addresses, never ranges.
+- When a program asks for the name of such a rule:
+  - that account is in use: nothing happens;
+  - Tailscale is off: it is turned on with that account, and a notice says so;
+  - another account is in use: a notice offers to change. It is never cut
+    without asking, and this is checked again just before acting.
+- The DNS answer waits up to 3 s for the route, so that the first visit works.
+  On the reference machine it takes about half a second.
+- Turned off by hand, Tailscale does not turn on by itself for 5 minutes. A
+  setting replaces turning on by a notice. A notice repeats every 5 minutes at
+  most.
+- Splitway's own lookups and `check` never turn it on. An address used without
+  its name does not either, and the user is told when adding one.
 - State is refreshed on network events, after each command, and every 15 s.
 
 ### Agents: CLI and MCP
@@ -227,8 +248,9 @@ Cargo workspace, mirroring Sluice:
 - `splitway mcp` exposes the same operations as tools over stdio, with typed
   results, read-only and destructive annotations, and a `confirm` argument in
   place of `--yes`. It holds no state and opens no port.
-- Each change records its origin (menu, CLI or MCP) and time. The last 50 are
-  shown in preferences. Agent changes appear in the menu at once, and rule
+- Each change records its origin (menu, CLI or MCP) and time. The last 50 of
+  the past 30 days are shown in preferences, where they can be cleared, as in the
+  CLI. MCP has no tool for that, so an agent does not erase its trail by habit. Agent changes appear in the menu at once, and rule
   changes can be undone. This is a record, not an access control: any process
   of the user can call the daemon.
 - Profile and tailnet names are data. The skill tells agents never to follow

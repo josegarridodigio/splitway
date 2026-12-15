@@ -11,6 +11,47 @@ use crate::{DomainName, Target};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct VpnId(pub String);
 
+/// An account Tailscale is logged in to, by the id Tailscale gave it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct TsProfileId(pub String);
+
+/// What carries the destination of a rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Via {
+    Vpn(VpnId),
+    /// Tailscale routes by itself. Splitway sees that this account is in use.
+    Tailscale(TsProfileId),
+}
+
+impl Via {
+    pub fn vpn(&self) -> Option<&VpnId> {
+        match self {
+            Self::Vpn(id) => Some(id),
+            Self::Tailscale(_) => None,
+        }
+    }
+
+    pub fn tailscale(&self) -> Option<&TsProfileId> {
+        match self {
+            Self::Vpn(_) => None,
+            Self::Tailscale(id) => Some(id),
+        }
+    }
+}
+
+impl From<VpnId> for Via {
+    fn from(id: VpnId) -> Self {
+        Self::Vpn(id)
+    }
+}
+
+impl From<TsProfileId> for Via {
+    fn from(id: TsProfileId) -> Self {
+        Self::Tailscale(id)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RuleId(pub u64);
 
@@ -18,7 +59,7 @@ pub struct RuleId(pub u64);
 pub struct Rule {
     pub id: RuleId,
     pub target: Target,
-    pub vpn: VpnId,
+    pub via: Via,
     pub enabled: bool,
 }
 
@@ -62,6 +103,8 @@ fn is_tailscale_range(range: &IpNet) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Warning {
     OverlapsLocalSubnet(IpNet),
+    /// Nobody asks for the name of an address, so nothing turns Tailscale on.
+    NotOnDemand,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -70,6 +113,10 @@ pub enum RuleError {
     Invalid(String),
     #[error("this target cannot be routed: {0}")]
     Forbidden(&'static str),
+    #[error("only Tailscale reaches this target")]
+    OnlyTailscale,
+    #[error("Tailscale chooses its own ranges")]
+    TailscaleRange,
     #[error("this target is already in the list")]
     Duplicate(RuleId),
 }
@@ -90,24 +137,47 @@ impl RuleSet {
     pub fn add(
         &mut self,
         target: Target,
-        vpn: VpnId,
+        via: impl Into<Via>,
         net: &LocalNet,
     ) -> Result<(RuleId, Vec<Warning>), RuleError> {
+        let via = via.into();
+        let by_tailscale = via.tailscale().is_some();
         if let Some(existing) = self.rules.iter().find(|r| r.target == target) {
             return Err(RuleError::Duplicate(existing.id));
         }
         let mut warnings = Vec::new();
         if let Target::Domain(name) | Target::Wildcard(name) = &target
             && net.tailscale.is_some()
+            && !by_tailscale
             && is_within(name, "ts.net")
         {
-            return Err(RuleError::Forbidden(
-                "Tailscale resolves and routes its own names",
-            ));
+            return Err(RuleError::OnlyTailscale);
         }
         if let Target::Net(range) = &target {
-            if let Some(reason) = forbidden(range, net) {
+            if by_tailscale && range.prefix_len() < range.max_prefix_len() {
+                return Err(RuleError::TailscaleRange);
+            }
+            if !by_tailscale && net.tailscale.is_some() && is_tailscale_range(range) {
+                return Err(RuleError::OnlyTailscale);
+            }
+            let reason = if by_tailscale {
+                // Its own addresses are the point here.
+                let tailscale = None;
+                forbidden(
+                    range,
+                    &LocalNet {
+                        tailscale,
+                        ..net.clone()
+                    },
+                )
+            } else {
+                forbidden(range, net)
+            };
+            if let Some(reason) = reason {
                 return Err(RuleError::Forbidden(reason));
+            }
+            if by_tailscale {
+                warnings.push(Warning::NotOnDemand);
             }
             warnings.extend(
                 net.subnets
@@ -121,7 +191,7 @@ impl RuleSet {
         self.rules.push(Rule {
             id,
             target,
-            vpn,
+            via,
             enabled: true,
         });
         Ok((id, warnings))
@@ -153,7 +223,7 @@ impl RuleSet {
     /// One of the targets is forbidden or repeated. It comes with the error.
     pub fn replaced(
         &self,
-        rules: Vec<(Target, VpnId, bool)>,
+        rules: Vec<(Target, Via, bool)>,
         net: &LocalNet,
     ) -> Result<(Self, Vec<Warning>), (Target, RuleError)> {
         let mut new = Self {
@@ -161,14 +231,14 @@ impl RuleSet {
             last_id: self.last_id,
         };
         let mut all_warnings = Vec::new();
-        for (target, vpn, enabled) in rules {
-            let added = new.add(target.clone(), vpn.clone(), net);
+        for (target, via, enabled) in rules {
+            let added = new.add(target.clone(), via.clone(), net);
             let (id, warnings) = added.map_err(|error| (target.clone(), error))?;
             all_warnings.extend(warnings);
             let kept = self
                 .rules
                 .iter()
-                .find(|r| r.target == target && r.vpn == vpn);
+                .find(|r| r.target == target && r.via == via);
             if let Some(rule) = new.rules.iter_mut().find(|rule| rule.id == id) {
                 rule.id = kept.map_or(id, |kept| kept.id);
                 rule.enabled = enabled;
@@ -198,13 +268,18 @@ impl RuleSet {
         rule.map(|r| r.enabled = enabled).is_some()
     }
 
+    /// A rule that is turned on.
+    pub fn enabled(&self, id: RuleId) -> Option<&Rule> {
+        self.rules.iter().find(|rule| rule.id == id && rule.enabled)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Rule> {
         self.rules.iter()
     }
 }
 
 /// Whether `name` is `domain` or one of its subdomains.
-pub(crate) fn is_within(name: &DomainName, domain: &str) -> bool {
+pub fn is_within(name: &DomainName, domain: &str) -> bool {
     let rest = name.as_str().strip_suffix(domain);
     rest.is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
 }
@@ -317,7 +392,7 @@ mod tests {
         ] {
             let result = add(&mut RuleSet::default(), target, &with);
             assert!(
-                matches!(result, Err(RuleError::Forbidden(_))),
+                matches!(result, Err(RuleError::OnlyTailscale)),
                 "{target} gave {result:?}"
             );
             assert!(add(&mut RuleSet::default(), target, &LocalNet::default()).is_ok());
@@ -390,7 +465,7 @@ mod tests {
         }
         let of = |list: &[(&str, bool)]| {
             list.iter()
-                .map(|(t, on)| (t.parse().unwrap(), vpn(), *on))
+                .map(|(t, on)| (t.parse().unwrap(), vpn().into(), *on))
                 .collect::<Vec<_>>()
         };
         let same = set.replaced(
@@ -420,5 +495,35 @@ mod tests {
         assert!(set.set_enabled(id, false));
         assert!(set.iter().all(|r| !r.enabled));
         assert!(!set.set_enabled(RuleId(999), false));
+    }
+
+    #[test]
+    fn tailscale_rules_take_names_and_single_addresses() {
+        let net = LocalNet {
+            tailscale: Some(TailscaleNet::default()),
+            gateways: vec![[192, 0, 2, 1].into()],
+            ..LocalNet::default()
+        };
+        let mut rules = RuleSet::default();
+        let mut add = |target: &str| {
+            let home = TsProfileId("home".into());
+            rules.add(target.parse().unwrap(), home, &net)
+        };
+        assert_eq!(add("host.example.ts.net").unwrap().1, []);
+        assert_eq!(add("*.example.com").unwrap().1, []);
+        assert_eq!(add("100.64.0.9").unwrap().1, [Warning::NotOnDemand]);
+        for range in ["100.64.0.0/16", "203.0.113.0/24"] {
+            assert_eq!(add(range), Err(RuleError::TailscaleRange));
+        }
+        for refused in ["192.0.2.1", "127.0.0.1"] {
+            assert!(
+                matches!(add(refused), Err(RuleError::Forbidden(_))),
+                "{refused}"
+            );
+        }
+        // A destination has one way out.
+        let office = VpnId("office".into());
+        let again = rules.add("*.example.com".parse().unwrap(), office, &net);
+        assert!(matches!(again, Err(RuleError::Duplicate(_))));
     }
 }
