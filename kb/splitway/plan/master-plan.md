@@ -18,12 +18,11 @@ Read this before any task. The binding requirements are in
   ([[splitway/changes/release-pipeline.md]]).
 - [x] The menu is used by a test in a real GNOME Shell on every change
   ([[splitway/changes/menu-test-in-ci.md]]).
-- [x] 0.1.1: the connection hang and what its tests uncovered
+- [x] 0.1.1 released: the connection hang and what its tests uncovered
   ([[splitway/changes/0.1.1.md]]).
 
 ## Next
 
-- [ ] Publish 0.1.1.
 - [ ] A suspension of several minutes on a real machine.
 - [ ] An AI agent of a user driving the MCP server on a real network.
 - [ ] extensions.gnome.org: its author has to read and be able to explain every
