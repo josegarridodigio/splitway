@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release.yml"
+      - ".github/workflows/menu.yml"
       - "packaging/**"
       - "scripts/**"
       - "Cargo.toml"
@@ -76,8 +77,11 @@ jobs:
           path: dist/splitway-*.tar.gz
           if-no-files-found: error
 
+  menu:
+    uses: ./.github/workflows/menu.yml
+
   assemble:
-    needs: [test, build]
+    needs: [test, menu, build]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
