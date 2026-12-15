@@ -176,6 +176,16 @@ export default class Driver extends Extension {
         this._key(Clutter.KEY_Return);
         await until('the new rule', () => rows().length === 6);
         check('only the host is kept', rows()[5].label.text === 'wiki.example.net');
+        const list = indicator._rules._scroll;
+        const inSight = row => {
+            const [, top] = list.get_transformed_position();
+            const [, y] = row.get_transformed_position();
+            const fade = list.get_effect('fade')?.fade_margins.bottom ?? 0;
+            const last = list.vadjustment.value + list.vadjustment.page_size >= list.vadjustment.upper - 1;
+            return y >= top - 1 && y + row.height <= top + list.height - (last ? 0 : fade) + 1;
+        };
+        await until('the new rule in sight', () => inSight(rows()[5]));
+        await this._shot('added');
         // The news of a change can arrive before its answer.
         await until('an empty entry', () => indicator._adder._entry.text === '');
 

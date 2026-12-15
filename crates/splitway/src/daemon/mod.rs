@@ -14,7 +14,7 @@ mod tailscale;
 mod view;
 mod vpn;
 
-use std::{fmt, net::IpAddr, path::PathBuf, sync::Arc};
+use std::{fmt, net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use ipnet::IpNet;
@@ -24,11 +24,17 @@ use splitway_core::{Config, DomainName, RuleId, Traffic, VpnConfig, VpnId, Warni
 use splitway_dns::Upstream;
 use splitway_nm::{Network, NmError, Permissions};
 use splitway_tailscale::{Tailscale, TsError, TsProfileId, TsStatus};
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::{
+    sync::{broadcast, mpsc, oneshot, watch},
+    time::timeout,
+};
 
 pub use cleanup::{CleanupError, cleanup, remove_dns};
 pub use kernel::{Kernel, Netlink};
 pub use policy::DaemonPolicy;
+
+/// How long the first look may take.
+const STARTING: Duration = Duration::from_secs(15);
 
 /// A change the user, the CLI or an agent asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -386,6 +392,13 @@ impl Handle {
     /// NetworkManager did not answer.
     pub async fn permissions(&self) -> Result<Permissions, NmError> {
         self.network.permissions().await
+    }
+
+    /// Waits until the daemon has looked around for the first time: before that
+    /// it knows of no VPN. Not for ever, because then it has to say what is wrong.
+    pub async fn started(&self) {
+        // It answers nothing until then, so any question does.
+        let _ = timeout(STARTING, self.history()).await;
     }
 
     /// Tells the daemon the machine is about to sleep, or has woken up.

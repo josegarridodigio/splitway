@@ -79,6 +79,8 @@ pub struct World {
     pub tailscale_hangs: bool,
     /// NetworkManager does not answer.
     pub network_hangs: bool,
+    /// How long it takes to list the VPNs.
+    pub network_delay: Duration,
     pub session: String,
     /// Profiles that were off when they were last used.
     pub remembered_off: Vec<String>,
@@ -213,6 +215,7 @@ impl Fake {
             announced: BTreeMap::new(),
             tailscale_hangs: false,
             network_hangs: false,
+            network_delay: Duration::ZERO,
             session: "first".into(),
             remembered_off: vec![],
             events: None,
@@ -259,6 +262,8 @@ impl Network for Fake {
             sleep(Duration::from_secs(10)).await;
             return Err(NmError::Timeout);
         }
+        let delay = self.world().network_delay;
+        sleep(delay).await;
         let world = self.world();
         Ok(world
             .vpns
@@ -568,18 +573,7 @@ impl Rig {
     }
 
     pub async fn with(fake: Fake, config: Config, dir: tempfile::TempDir) -> Self {
-        let paths = Paths {
-            config: dir.path().join("config.toml"),
-            state: dir.path().join("state.json"),
-        };
-        let resolver = Arc::new(fake.clone());
-        let system = System {
-            network: Arc::new(fake.clone()),
-            kernel: Arc::new(fake.clone()),
-            tailscale: Arc::new(fake.clone()),
-            session: Some(fake.world().session.clone()),
-        };
-        let daemon = Daemon::spawn(config, system, |_| resolver, paths);
+        let daemon = spawn(&fake, config, &dir);
         let notices = daemon.notices();
         let rig = Self {
             fake,
@@ -590,7 +584,25 @@ impl Rig {
         rig.settle().await;
         rig
     }
+}
 
+/// The daemon alone, from its very beginning.
+pub fn spawn(fake: &Fake, config: Config, dir: &tempfile::TempDir) -> Handle {
+    let paths = Paths {
+        config: dir.path().join("config.toml"),
+        state: dir.path().join("state.json"),
+    };
+    let resolver = Arc::new(fake.clone());
+    let system = System {
+        network: Arc::new(fake.clone()),
+        kernel: Arc::new(fake.clone()),
+        tailscale: Arc::new(fake.clone()),
+        session: Some(fake.world().session.clone()),
+    };
+    Daemon::spawn(config, system, |_| resolver, paths)
+}
+
+impl Rig {
     /// Lets everything that is due happen.
     pub async fn settle(&self) {
         sleep(Duration::from_secs(1)).await;

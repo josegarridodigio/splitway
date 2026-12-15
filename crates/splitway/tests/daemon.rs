@@ -12,7 +12,7 @@ use splitway_core::{Config, Traffic, VpnConfig, VpnId, Warning};
 use splitway_dns::{Policy, Route};
 use splitway_nm::{SavedProfile, VpnState};
 use splitway_tailscale::{TsProfileId, TsState};
-use support::{ALWAYS_ON, Fake, ORIGINAL, OnConnect, Rig, config, office, physical};
+use support::{ALWAYS_ON, Fake, ORIGINAL, OnConnect, Rig, config, office, physical, spawn};
 
 /// The route to the VPN's own DNS server, present while it is connected.
 const DNS: &str = "198.51.100.1/32";
@@ -1551,4 +1551,24 @@ async fn managing_a_connected_vpn_and_turning_it_on_connects_it_once() {
             .await;
         rig.settle().await;
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_is_ready_once_it_knows_the_vpns() {
+    let (fake, dir) = (Fake::new(), tempfile::tempdir().unwrap());
+    fake.world().network_delay = Duration::from_millis(800);
+    let daemon = spawn(&fake, config(&[], &["office"]), &dir);
+    daemon.started().await;
+    assert_eq!(daemon.snapshot().borrow().vpns.len(), 2);
+
+    // Without NetworkManager it says so in time, instead of never being ready.
+    let (fake, dir) = (Fake::new(), tempfile::tempdir().unwrap());
+    fake.world().network_hangs = true;
+    let start = tokio::time::Instant::now();
+    spawn(&fake, config(&[], &[]), &dir).started().await;
+    assert!(
+        start.elapsed() <= Duration::from_secs(15),
+        "{:?}",
+        start.elapsed()
+    );
 }

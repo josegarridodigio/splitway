@@ -23,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   all traffic.
 - A VPN whose server is in the local network can carry all traffic, and its rules
   no longer stay waiting.
+- The menu scrolls to a destination that was just added, or that was already in the
+  list.
+- The service says it is ready once it knows the VPNs. A command sent right after
+  starting it could answer that there was no such VPN.
 - The DNS device is not made several times over when the service starts.
 
 ## [0.1.0] - 2026-12-15

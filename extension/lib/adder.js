@@ -10,9 +10,10 @@ import {errorText} from './format.js';
 import {Problem} from './problem.js';
 
 export class Adder {
-    constructor(client, t) {
+    constructor(client, t, onAdded) {
         this._client = client;
         this._t = t;
+        this._onAdded = onAdded;
         this._vpn = null;
         this._busy = false;
         const {gettext: _} = t;
@@ -79,8 +80,9 @@ export class Adder {
             return;
         this._busy = true;
         try {
-            const {warnings} = await this._client.addRule(text, this._vpn);
+            const {warnings, rule} = await this._client.addRule(text, this._vpn);
             this._entry.text = '';
+            this._onAdded(rule);
             const {gettext: _} = this._t;
             if (warnings.length > 0)
                 this._problem.say(_('Added. It overlaps your local network, which keeps its own addresses'));
