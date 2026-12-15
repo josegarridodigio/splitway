@@ -1,0 +1,27 @@
+[package]
+name = "splitway-dns"
+description = "DNS responder for Splitway: answers listed domains from a user-owned tun device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+hickory-proto.workspace = true
+rand.workspace = true
+smoltcp.workspace = true
+splitway-core.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tun-rs.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros"] }
+
+[lints]
+workspace = true

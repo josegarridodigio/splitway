@@ -162,7 +162,9 @@ Cargo workspace, mirroring Sluice:
   the answer is sent anyway and the rule is shown as pending.
 - If the VPN has no IPv6, AAAA answers for matches are empty, so that traffic
   does not bypass it. HTTPS/SVCB answers for matches are also empty.
-- The responder is UDP only. Address answers are trimmed to fit 1232 bytes.
+- The responder speaks UDP and TCP. An answer too large for UDP is marked
+  truncated, and the client repeats the query over TCP, as with any DNS server.
+  The same applies between the responder and its upstream servers.
 - Addresses expire at the later of their TTL or 24 hours after last seen, and
   never while a local TCP connection to them is open. Connections inside
   containers are not visible to that check. Exact

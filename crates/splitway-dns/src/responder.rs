@@ -1,0 +1,111 @@
+//! What to answer to each query.
+
+use std::{net::IpAddr, time::Duration};
+
+use async_trait::async_trait;
+use hickory_proto::{op::ResponseCode, rr::RecordType};
+use splitway_core::{DomainName, RuleId};
+use tokio::time::timeout;
+use tracing::warn;
+
+use crate::{
+    Upstream,
+    forward::forward,
+    message::{Query, addresses},
+};
+
+/// How long an answer waits for its route.
+const ROUTING_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Where a name is resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// The name belongs to a rule. Without `upstream` its VPN is down.
+    Vpn {
+        rule: RuleId,
+        upstream: Option<Upstream>,
+        has_ipv6: bool,
+    },
+    /// The name belongs to no rule.
+    Plain,
+}
+
+/// The decisions the responder leaves to the daemon.
+#[async_trait]
+pub trait Policy: Send + Sync + 'static {
+    fn classify(&self, name: &DomainName) -> Route;
+
+    /// The servers of the physical connection, if there is one.
+    fn physical(&self) -> Option<Upstream>;
+
+    /// Takes the addresses a rule resolved to. Returns once they are routed.
+    async fn learned(&self, rule: RuleId, addresses: &[(IpAddr, Duration)]);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    Udp,
+    Tcp,
+}
+
+#[derive(Debug)]
+pub struct Responder<P> {
+    policy: P,
+}
+
+impl<P: Policy> Responder<P> {
+    pub fn new(policy: P) -> Self {
+        Self { policy }
+    }
+
+    /// Answers one query. `None` means it deserves no answer.
+    pub async fn answer(&self, bytes: &[u8], via: Transport) -> Option<Vec<u8>> {
+        let query = Query::parse(bytes)?;
+        let reply = self.resolve(&query, bytes).await?;
+        match via {
+            Transport::Udp => query.fit_udp(reply),
+            Transport::Tcp => Some(reply),
+        }
+    }
+
+    async fn resolve(&self, query: &Query, bytes: &[u8]) -> Option<Vec<u8>> {
+        let route = query
+            .name()
+            .map_or(Route::Plain, |name| self.policy.classify(&name));
+        let physical = self.policy.physical();
+        let (rule, has_ipv6, upstreams) = match route {
+            Route::Plain => (None, false, [None, physical]),
+            Route::Vpn {
+                rule,
+                upstream,
+                has_ipv6,
+            } => (Some(rule), has_ipv6, [upstream, physical]),
+        };
+        // These answers would lead around the route: IPv6 addresses the VPN
+        // cannot carry, and address hints nobody would learn.
+        let bypasses = match query.kind() {
+            RecordType::AAAA => !has_ipv6,
+            RecordType::HTTPS | RecordType::SVCB => true,
+            _ => false,
+        };
+        if rule.is_some() && bypasses {
+            return query.empty_reply(ResponseCode::NoError);
+        }
+        let Some(reply) = forward(query, bytes, upstreams.into_iter().flatten()).await else {
+            return query.empty_reply(ResponseCode::ServFail);
+        };
+        if let Some(rule) = rule {
+            let mut found = addresses(&reply.message);
+            found.retain(|(ip, _)| ip.is_ipv4() || has_ipv6);
+            // Late routing is better than no answer: the daemon shows the rule as pending.
+            if !found.is_empty()
+                && timeout(ROUTING_TIMEOUT, self.policy.learned(rule, &found))
+                    .await
+                    .is_err()
+            {
+                warn!("a route was not ready in time");
+            }
+        }
+        Some(reply.bytes)
+    }
+}
