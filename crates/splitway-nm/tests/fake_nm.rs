@@ -455,3 +455,46 @@ async fn the_end_of_a_vpn_that_was_already_up_is_recognised() {
     };
     assert_eq!(next(&mut events).await, stopped);
 }
+
+/// What the engine does: it subscribes, and is busy with calls meanwhile.
+#[tokio::test]
+async fn calls_are_answered_while_the_signals_of_a_vpn_pile_up() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().burst = 500;
+    let mut events = nm.events().await.unwrap();
+    let busy = async {
+        nm.manage(&office()).await.unwrap();
+        nm.connect(&office()).await.unwrap();
+        nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+        nm.profiles().await.unwrap();
+        // And another one right after it.
+        nm.connect(&office()).await.unwrap();
+        nm.state(&office()).await.unwrap();
+        nm.physical().await.unwrap();
+    };
+    let done = timeout(Duration::from_secs(5), busy).await;
+    done.expect("NetworkManager was not heard among its own signals");
+
+    // Nothing that matters is lost, and the rest does not come one by one.
+    fake.vpn_state_signal(7, 2).await;
+    let mut before = 0;
+    let stopped = NmEvent::VpnStopped {
+        vpn: office(),
+        by_user: true,
+    };
+    while next(&mut events).await != stopped {
+        before += 1;
+    }
+    assert!(before < 20, "{before} events");
+}
+
+#[tokio::test]
+async fn a_dns_tun_that_takes_a_moment_is_not_made_again() {
+    let (fake, nm) = Fake::start().await;
+    fake.world().device_delay = 3;
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    assert!(nm.has_dns_tun().await.unwrap());
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    let made = |call: &&String| call.contains("AddConnectionUnsaved");
+    assert_eq!(fake.world().calls.iter().filter(made).count(), 1);
+}

@@ -176,7 +176,8 @@ export default class Driver extends Extension {
         this._key(Clutter.KEY_Return);
         await until('the new rule', () => rows().length === 6);
         check('only the host is kept', rows()[5].label.text === 'wiki.example.net');
-        check('the entry is empty', indicator._adder._entry.text === '');
+        // The news of a change can arrive before its answer.
+        await until('an empty entry', () => indicator._adder._entry.text === '');
 
         // Remove with the keyboard, and undo.
         const second = rows()[1];
@@ -184,7 +185,7 @@ export default class Driver extends Extension {
         await sleep(100);
         this._key(Clutter.KEY_Delete);
         await until('the rule to go', () => rows().length === 5);
-        check('undo is offered', indicator._undo.visible);
+        await until('undo', () => indicator._undo.visible);
         await this._shot('undo');
         indicator._undo.activate();
         await until('the rule to come back', () => rows().length === 6);

@@ -33,6 +33,12 @@ pub struct World {
     /// How many `Reapply` calls fail because someone else changed the device first.
     pub races: u32,
     pub deny: bool,
+    /// How many signals follow each activation. A real one brings hundreds: every
+    /// device, address and route changes several times.
+    pub burst: usize,
+    /// How many times the list of devices is read before a new one is in it.
+    pub device_delay: u32,
+    late: Vec<&'static str>,
     next: u32,
 }
 
@@ -427,6 +433,14 @@ impl World {
         let answer = match member.as_str() {
             "Get" => {
                 let (_, name): (String, String) = call.body().deserialize().unwrap();
+                if name == "Devices" && !self.late.is_empty() {
+                    if self.device_delay == 0 {
+                        let devices = std::mem::take(&mut self.late);
+                        self.paths("", "Devices", &devices);
+                    } else {
+                        self.device_delay -= 1;
+                    }
+                }
                 match self.props.get(&(at, name)) {
                     Some(value) => Ok(reply().build(&value).unwrap()),
                     None => unknown,
@@ -465,6 +479,18 @@ impl World {
                     call.body().deserialize().unwrap();
                 let settings = self.profiles[profile.as_str()].clone();
                 let kind = String::try_from(settings["connection"]["type"].clone()).unwrap();
+                for number in 0..self.burst {
+                    let device = format!("Devices/{}", number % 40);
+                    let (interface, name) = match number % 3 {
+                        0 => ("org.freedesktop.NetworkManager.Device", "State"),
+                        1 => ("org.freedesktop.NetworkManager.IP4Config", "RouteData"),
+                        _ => (
+                            "org.freedesktop.NetworkManager.Device.Statistics",
+                            "TxBytes",
+                        ),
+                    };
+                    signals.push(changed(&device, interface, name, &value(1u32)));
+                }
                 if kind == "vpn" {
                     self.office_is(3, false);
                     signals.push(vpn_state_changed("ActiveConnection/2", 3, 1));
@@ -479,7 +505,11 @@ impl World {
                         &["ActiveConnection/1", "ActiveConnection/9"],
                     );
                     self.device(9, 16, "splitway0", "IP4Config/9");
-                    self.paths("", "Devices", &["Devices/1", "Devices/3", "Devices/9"]);
+                    if self.device_delay > 0 {
+                        self.late = vec!["Devices/1", "Devices/3", "Devices/9"];
+                    } else {
+                        self.paths("", "Devices", &["Devices/1", "Devices/3", "Devices/9"]);
+                    }
                     self.applied
                         .insert(path("Devices/9").to_string(), (settings, 1));
                     Ok(reply().build(&path("ActiveConnection/9")).unwrap())

@@ -9,7 +9,7 @@ use zbus::{Connection, DynamicType, MatchRule, MessageStream, Variant, message};
 
 use crate::{
     ApiError, BUS_NAME, Change, Check, ConfigDocument, ErrorCode, History, INTERFACE, OBJECT,
-    Origin, Status, Traffic,
+    Origin, Permissions, Status, Traffic, privacy::shorten_addresses,
 };
 
 /// How a change is asked for.
@@ -81,10 +81,20 @@ impl Client {
         parse(&text)
     }
 
+    /// With the e-mail addresses of Tailscale's accounts shortened.
+    ///
     /// # Errors
     /// The daemon is not running.
     pub async fn status(&self) -> Result<Status, ApiError> {
-        self.call("GetState", &()).await
+        Ok(private(self.call("GetState", &()).await?))
+    }
+
+    /// What the daemon may do. A program elsewhere can get another answer.
+    ///
+    /// # Errors
+    /// The daemon is not running.
+    pub async fn permissions(&self) -> Result<Permissions, ApiError> {
+        self.call("GetPermissions", &()).await
     }
 
     /// # Errors
@@ -96,7 +106,11 @@ impl Client {
     /// # Errors
     /// The daemon is not running.
     pub async fn history(&self) -> Result<History, ApiError> {
-        self.call("GetHistory", &()).await
+        let mut history: History = self.call("GetHistory", &()).await?;
+        for change in &mut history.changes {
+            change.detail = shorten_addresses(&change.detail);
+        }
+        Ok(history)
     }
 
     /// Forgets the latest changes. The changes themselves stay.
@@ -205,14 +219,19 @@ impl Client {
     /// # Errors
     /// The daemon is not running.
     pub async fn switch_to(&self, profile: String) -> Result<Call, ApiError> {
-        let profiles = self
-            .status()
-            .await?
-            .tailscale
-            .map_or_default(|t| t.profiles);
-        let found = profiles
-            .into_iter()
+        let status: Status = self.call("GetState", &()).await?;
+        let profiles = status.tailscale.map_or_default(|t| t.profiles);
+        let exact = profiles
+            .iter()
             .find(|p| p.id == profile || p.label == profile);
+        // As it is printed, if that is enough to tell which.
+        let shown = || {
+            let mut alike = profiles
+                .iter()
+                .filter(|p| shorten_addresses(&p.label) == profile);
+            alike.next().filter(|_| alike.next().is_none())
+        };
+        let found = exact.or_else(shown).cloned();
         Ok(Call::SwitchTailscale(
             found.map_or(profile, |found| found.id),
         ))
@@ -232,9 +251,20 @@ impl Client {
         let signals = MessageStream::for_match_rule(rule, &self.connection, None).await?;
         Ok(signals.filter_map(|signal| async {
             let text: String = signal.ok()?.body().deserialize().ok()?;
-            parse(&text).ok()
+            parse(&text).ok().map(private)
         }))
     }
+}
+
+fn private(mut status: Status) -> Status {
+    let profiles = status
+        .tailscale
+        .iter_mut()
+        .flat_map(|tailscale| &mut tailscale.profiles);
+    for profile in profiles {
+        profile.label = shorten_addresses(&profile.label);
+    }
+    status
 }
 
 fn parse<T: DeserializeOwned>(text: &str) -> Result<T, ApiError> {

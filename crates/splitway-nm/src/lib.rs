@@ -5,6 +5,7 @@
 
 mod bus;
 mod client;
+mod events;
 mod profile;
 mod reapply;
 mod tun;
@@ -75,6 +76,14 @@ impl SavedProfile {
         never_default4: false,
         never_default6: false,
     };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Permissions {
+    /// Enough for the user's own VPNs.
+    pub own: bool,
+    /// Also for the VPNs shared by every user.
+    pub shared: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +166,9 @@ pub trait Network: Send + Sync {
     /// Whether the DNS tun is there. It can go away without us: the user may
     /// delete it, and its activation may fail later.
     async fn has_dns_tun(&self) -> Result<bool, NmError>;
+
+    /// What NetworkManager lets this process do without a password.
+    async fn permissions(&self) -> Result<Permissions, NmError>;
 
     /// Events from the moment this returns.
     async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError>;

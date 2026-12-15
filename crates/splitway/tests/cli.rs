@@ -292,3 +292,60 @@ async fn doctor_reports_without_personal_data() {
         (7, Some(0))
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_are_not_printed_whole() {
+    let bus = PrivateBus::start();
+    let (rig, _connection) = bus.daemon(&[]).await;
+    for profile in &mut rig.fake.world().tailscale.as_mut().unwrap().profiles {
+        profile.label = format!("ana@{}.example", profile.id.0);
+    }
+    rig.fake
+        .world()
+        .network_is(Some(support::physical([192, 0, 2, 53])));
+    rig.settle().await;
+    for arguments in [
+        &["status"][..],
+        &["--json", "status"],
+        &["tailscale", "status"],
+    ] {
+        let text = String::from_utf8(bus.run(arguments).await.stdout).unwrap();
+        assert!(
+            text.contains("a…@home.example") && !text.contains("ana@"),
+            "{text}"
+        );
+    }
+    // What is printed can be written back.
+    let switch = ["--yes", "tailscale", "switch", "a…@home.example"];
+    let (_, code) = bus.json("change", &switch).await;
+    assert_eq!(code, 0);
+    let text = String::from_utf8(bus.run(&["history"]).await.stdout).unwrap();
+    assert!(
+        text.contains("a…@home.example") && !text.contains("ana@"),
+        "{text}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_doctor_asks_the_daemon_what_it_may_do() {
+    let bus = PrivateBus::start();
+    let find = |report: &Value| -> Value {
+        let checks = report["checks"].as_array().unwrap();
+        checks
+            .iter()
+            .find(|check| check["name"] == "permission")
+            .unwrap()
+            .clone()
+    };
+    let (_rig, _connection) = bus.daemon(&[]).await;
+    let (report, _) = bus.json("doctor", &["doctor"]).await;
+    let permission = find(&report);
+    assert_eq!(permission["ok"], true);
+    assert!(
+        permission["detail"]
+            .as_str()
+            .unwrap()
+            .contains("except to manage"),
+        "{permission}"
+    );
+}

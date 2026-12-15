@@ -3,10 +3,11 @@
 //! The report is meant to be pasted in public, so it never holds names,
 //! addresses, domains or paths of the user.
 
-use std::{collections::HashMap, fs::OpenOptions, path::Path, process::Stdio, time::Duration};
+use std::{env, fs::OpenOptions, path::Path, process::Stdio, time::Duration};
 
-use splitway_api::{API, Client, DoctorCheck, DoctorReport};
+use splitway_api::{API, Client, DoctorCheck, DoctorReport, Permissions};
 use splitway_core::Config;
+use splitway_nm::{Network, NetworkManager};
 use splitway_tailscale::{Tailscale, TailscaleCli, TsError};
 use tokio::{process::Command, time::timeout};
 use zbus::{Connection, OwnedVariant};
@@ -75,24 +76,43 @@ async fn network_manager(system: Option<&Connection>) -> DoctorCheck {
     }
 }
 
+/// The system decides by who asks and from where, so the daemon's own answer is
+/// the one that counts.
 async fn permission(system: Option<&Connection>) -> DoctorCheck {
-    let granted = async {
-        let reply = system?.call_method(Some(NM), NM_PATH, Some(NM), "GetPermissions", &());
-        let all: HashMap<String, String> = reply.await.ok()?.body().deserialize().ok()?;
-        let has = |name: &str| all.get(&format!("{NM}.{name}")).is_some_and(|v| v == "yes");
-        let needed = has("network-control") && has("settings.modify.own");
-        Some((needed, has("settings.modify.system")))
+    let daemon = async { Client::connect().await.ok()?.permissions().await.ok() };
+    let here = async {
+        let nm = NetworkManager::new(system?.clone());
+        let found = nm.permissions().await.ok()?;
+        Some(Permissions {
+            own: found.own,
+            shared: found.shared,
+        })
     };
-    let (ok, detail) = match granted.await {
-        Some((true, true)) => (true, "this user may change the network without a password"),
-        Some((true, false)) => (
+    let daemon = daemon.await;
+    let remote = env::var_os("SSH_CONNECTION").is_some();
+    let (ok, detail) = match (daemon.is_some(), daemon.or(here.await)) {
+        (
+            _,
+            Some(Permissions {
+                own: true,
+                shared: true,
+            }),
+        ) => (true, "the network can be changed without a password"),
+        (
+            _,
+            Some(Permissions {
+                own: true,
+                shared: false,
+            }),
+        ) => (
             true,
             "enough, except to manage a VPN that is shared with the other users",
         ),
-        _ => (
-            false,
-            "this user may not change the network without a password",
+        (false, _) if remote => (
+            true,
+            "not known: over SSH the answer differs, and the service is not running to ask it",
         ),
+        _ => (false, "the network cannot be changed without a password"),
     };
     check("permission", ok, detail)
 }

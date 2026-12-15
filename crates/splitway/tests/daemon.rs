@@ -1488,3 +1488,29 @@ async fn cleanup_works_without_a_valid_configuration() {
     assert_eq!(fake.world().vpns["office"].profile, ORIGINAL);
     assert_eq!(fs::read_to_string(&paths.config).unwrap(), "not valid");
 }
+
+#[tokio::test(start_paused = true)]
+async fn it_stops_at_once_while_networkmanager_does_not_answer() {
+    let rig = Rig::start(&[("build.example.com", "office")]).await;
+    rig.fake.world().network_hangs = true;
+    let daemon = rig.daemon.clone();
+    let change = tokio::spawn(async move {
+        let rule = Command::AddRule {
+            target: "203.0.113.7".into(),
+            vpn: office(),
+        };
+        daemon.send(rule).await
+    });
+    rig.settle().await;
+    let start = tokio::time::Instant::now();
+    rig.daemon.clone().shutdown().await;
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+    // Whoever was waiting hears about it, and the rule was already safe.
+    assert_eq!(change.await.unwrap(), Err(CommandError::Stopped));
+    let saved = Config::load(&rig.dir.path().join("config.toml")).unwrap();
+    assert_eq!(saved.rules.iter().count(), 2);
+}

@@ -14,8 +14,8 @@ use futures_util::{StreamExt, stream::BoxStream};
 use splitway_core::{Config, DomainName, LocalNet, Rule, RuleId, Target, VpnId};
 use splitway_nm::{DnsScope, FailReason, Network, NmEvent, Physical, VpnState};
 use tokio::{
-    sync::{broadcast, mpsc, watch},
-    time::{Instant, sleep_until},
+    sync::{broadcast, mpsc, oneshot, watch},
+    time::{Instant, sleep_until, timeout},
 };
 use tracing::{info, warn};
 
@@ -36,6 +36,8 @@ const GRACE: Duration = Duration::from_secs(5);
 /// The same after waking up, when every VPN has to start over.
 const WAKE_GRACE: Duration = Duration::from_secs(30);
 const REFRESH_NAMES: Duration = Duration::from_mins(5);
+/// How long it may take to stop, with or without NetworkManager.
+const SHUTDOWN: Duration = Duration::from_secs(3);
 const EXPIRE: Duration = Duration::from_mins(10);
 /// How often routes that vanished are put back, so as not to fight another program.
 pub(super) const REPAIR: Duration = Duration::from_mins(1);
@@ -84,21 +86,30 @@ pub(super) async fn run(
     outside: Outside,
     out: Outputs,
     mut inbox: mpsc::Receiver<Input>,
+    mut stop: mpsc::Receiver<oneshot::Sender<()>>,
     paths: Paths,
 ) {
-    let mut events = subscribe(&outside.system.network).await;
     let mut engine = Engine::new(config, outside, out, paths);
+    let done = tokio::select! {
+        // Whatever is half done can wait for an answer that does not come.
+        Some(done) = stop.recv() => done,
+        () = work(&mut engine, &mut inbox) => return,
+    };
+    if timeout(SHUTDOWN, engine.shut_down()).await.is_err() {
+        // The service removes it too, once this process has ended.
+        warn!("the DNS device could not be removed in time");
+    }
+    let _ = done.send(());
+}
+
+async fn work(engine: &mut Engine, inbox: &mut mpsc::Receiver<Input>) {
+    let mut events = subscribe(&engine.outside.system.network).await;
     engine.start().await;
     loop {
         engine.run_due().await;
         let next = engine.next_deadline();
         tokio::select! {
             input = inbox.recv() => match input {
-                Some(Input::Shutdown(done)) => {
-                    engine.shut_down().await;
-                    let _ = done.send(());
-                    return;
-                }
                 Some(input) => engine.receive(input).await,
                 None => return,
             },
@@ -187,10 +198,11 @@ impl Engine {
     }
 
     async fn shut_down(&mut self) {
+        // First what cannot fail.
+        self.store();
         if let Err(error) = self.outside.system.network.remove_dns_tun().await {
             warn!(%error, "the DNS device could not be removed");
         }
-        self.store();
     }
 
     pub(super) fn managed(&self) -> impl Iterator<Item = (&VpnId, &Vpn)> {
@@ -499,8 +511,6 @@ impl Engine {
                 self.tailscale_answered(turn, status, action.map(|action| *action))
                     .await;
             }
-            // Handled by the loop, which ends with it.
-            Input::Shutdown(_) => {}
         }
     }
 }

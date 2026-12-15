@@ -5,13 +5,14 @@
 
 mod client;
 mod error;
+mod privacy;
 mod types;
 
 pub use client::{Call, Client, Options};
 pub use error::{ApiError, ErrorCode};
 pub use types::{
     API, Activity, Cause, Change, Check, ConfigDocument, DoctorCheck, DoctorReport, Failure,
-    History, Origin, Path, Probe, Rule, RuleDocument, RuleState, Status, Tailscale,
+    History, Origin, Path, Permissions, Probe, Rule, RuleDocument, RuleState, Status, Tailscale,
     TailscaleProfile, TailscaleState, Traffic, Vpn, VpnDocument, VpnHealth, schemas,
 };
 

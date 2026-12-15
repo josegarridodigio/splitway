@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 use splitway_api::{
-    API, Activity, BUS_NAME, Change, ConfigDocument, ErrorCode, History, OBJECT, Origin, Rule,
-    RuleDocument, RuleState, Status, Tailscale, TailscaleProfile, TailscaleState, Vpn, VpnDocument,
-    VpnHealth,
+    API, Activity, BUS_NAME, Change, ConfigDocument, ErrorCode, History, OBJECT, Origin,
+    Permissions, Rule, RuleDocument, RuleState, Status, Tailscale, TailscaleProfile,
+    TailscaleState, Vpn, VpnDocument, VpnHealth,
 };
 use splitway_core::{RuleId, Traffic, VpnConfig, VpnId, Warning};
 use splitway_tailscale::{TsProfileId, TsState, TsStatus};
@@ -111,6 +111,15 @@ impl Service {
         json(&History {
             api: API,
             changes: vec![],
+        })
+    }
+
+    async fn get_permissions(&self) -> Result<String, BusError> {
+        let found = self.handle.permissions().await;
+        let found = found.map_err(|error| BusError::Network(error.to_string()))?;
+        json(&Permissions {
+            own: found.own,
+            shared: found.shared,
         })
     }
 

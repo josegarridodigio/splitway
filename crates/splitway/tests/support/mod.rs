@@ -19,8 +19,8 @@ use splitway::daemon::{
 use splitway_core::{Config, DomainName, LocalNet, Traffic, VpnConfig, VpnId};
 use splitway_dns::Upstream;
 use splitway_nm::{
-    DnsScope, FailReason, Network, NmError, NmEvent, Physical, SavedProfile, Tunnel, VpnProfile,
-    VpnState,
+    DnsScope, FailReason, Network, NmError, NmEvent, Permissions, Physical, SavedProfile, Tunnel,
+    VpnProfile, VpnState,
 };
 use splitway_tailscale::{Tailscale, TsError, TsProfile, TsProfileId, TsState, TsStatus};
 use tokio::{
@@ -73,6 +73,8 @@ pub struct World {
     /// What each Tailscale profile announces.
     pub announced: BTreeMap<String, Vec<IpNet>>,
     pub tailscale_hangs: bool,
+    /// NetworkManager does not answer.
+    pub network_hangs: bool,
     pub session: String,
     /// Profiles that were off when they were last used.
     pub remembered_off: Vec<String>,
@@ -189,6 +191,7 @@ impl Fake {
             tailscale: None,
             announced: BTreeMap::new(),
             tailscale_hangs: false,
+            network_hangs: false,
             session: "first".into(),
             remembered_off: vec![],
             events: None,
@@ -231,6 +234,10 @@ impl Fake {
 #[async_trait]
 impl Network for Fake {
     async fn profiles(&self) -> Result<Vec<VpnProfile>, NmError> {
+        if self.world().network_hangs {
+            sleep(Duration::from_secs(10)).await;
+            return Err(NmError::Timeout);
+        }
         let world = self.world();
         Ok(world
             .vpns
@@ -337,6 +344,10 @@ impl Network for Fake {
     }
 
     async fn ensure_dns_tun(&self, scope: &DnsScope) -> Result<(), NmError> {
+        if self.world().network_hangs {
+            sleep(Duration::from_secs(10)).await;
+            return Err(NmError::Timeout);
+        }
         self.world().domains = match scope {
             DnsScope::Domains(domains) => domains.iter().map(ToString::to_string).collect(),
             DnsScope::Everything => BTreeSet::from([".".to_owned()]),
@@ -345,12 +356,23 @@ impl Network for Fake {
     }
 
     async fn remove_dns_tun(&self) -> Result<(), NmError> {
+        if self.world().network_hangs {
+            sleep(Duration::from_secs(10)).await;
+            return Err(NmError::Timeout);
+        }
         self.world().domains.clear();
         Ok(())
     }
 
     async fn has_dns_tun(&self) -> Result<bool, NmError> {
         Ok(!self.world().domains.is_empty())
+    }
+
+    async fn permissions(&self) -> Result<Permissions, NmError> {
+        Ok(Permissions {
+            own: true,
+            shared: false,
+        })
     }
 
     async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError> {
