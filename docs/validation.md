@@ -32,11 +32,15 @@ Installed without a password on the same machine, with two listed sites.
 | Adding and removing a rule | Under 0.2 s |
 | `kill -9` on the daemon | The DNS device is back within 3 s; the site kept answering |
 | Stopping the service | Names resolve as usual |
+| Turning the VPN off from GNOME's menu | It stays off. The first try found a bug, now fixed: a VPN that was already up when the daemon started was connected again after 5 s |
+| Turning it on from GNOME's menu | It carries all traffic, and a notice says so |
+| Locking and unlocking the screen | The VPN and its rules went on working, and the menu came back |
+| Going to sleep and waking up | NetworkManager went through the whole cycle and the VPN was back 8 s after waking. The computer itself stayed asleep for only a second, because of its graphics driver |
 | Turning Tailscale on with each of two accounts, beside the VPN | Their devices answer and the VPN's rules keep working |
 | Sending all traffic through the VPN, and back | 0.3 s each way, without reconnecting. Every site and every name used the VPN meanwhile, and the local network stayed reachable |
 
-It also found two defects that the tests had missed, because the simulated
-NetworkManager was kinder than the real one. Both are fixed, and the simulation
+It also found more defects that the tests had missed, because the simulated
+NetworkManager was kinder than the real one. They are fixed, and the simulation
 now behaves the same:
 
 - the VPN and its device share one `Ip4Config`, so the daemon saw its own routes
@@ -45,8 +49,8 @@ now behaves the same:
 
 ## Still to be checked
 
-- The menu in a real session.
-- Suspend and resume, and changing routes while the screen is locked.
-- Changing the Tailscale profile with the VPN's rules in place.
+- A suspension of several minutes: on the test machine the graphics driver cut it
+  short.
+- An AI agent of a user driving the MCP server on a real network.
 - Cutting the VPN's traffic without disconnecting it. That needs administrator
   rights on the test machine, so only the simulation covers it.
