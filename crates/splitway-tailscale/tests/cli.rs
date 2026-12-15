@@ -175,7 +175,7 @@ async fn actions_pass_the_id_and_report_refusals() {
     client.set_up(false).await.unwrap();
     assert_eq!(
         stub.calls(),
-        "switch cccc\nup --timeout=10s\ndown --accept-risk=lose-ssh\n"
+        "switch cccc\nup\ndown --accept-risk=lose-ssh\n"
     );
     stub.write(
         "refusal",
@@ -240,4 +240,38 @@ async fn labels_are_always_distinct() {
             "Lab",
         ]
     );
+}
+
+#[tokio::test]
+async fn changing_to_a_profile_that_is_off_is_not_a_failure() {
+    let stub = Stub::new();
+    stub.write("off", "");
+    let home = TsProfileId("cccc".into());
+    stub.client().switch(&home).await.unwrap();
+    let status = stub.client().status().await.unwrap();
+    assert_eq!(status.active().unwrap().id, home);
+}
+
+#[tokio::test]
+async fn a_profile_that_leads_to_another_one_is_a_failure() {
+    let stub = Stub::new();
+    let active = stub
+        .client()
+        .status()
+        .await
+        .unwrap()
+        .active()
+        .unwrap()
+        .id
+        .clone();
+    stub.write("leads-to", &active.0);
+    let result = stub.client().switch(&TsProfileId("cccc".into())).await;
+    assert_eq!(result, Err(TsError::Replaced));
+}
+
+#[tokio::test]
+async fn a_network_with_its_own_server_can_be_turned_on() {
+    let stub = Stub::new();
+    stub.write("own-server", "");
+    stub.client().set_up(true).await.unwrap();
 }

@@ -195,7 +195,8 @@ impl Tailscale for TailscaleCli {
     async fn set_up(&self, on: bool) -> Result<(), TsError> {
         // The risk of cutting an SSH session was confirmed before getting here.
         let arguments: &[&str] = if on {
-            &["up", "--timeout=10s"]
+            // Without options: with any, it wants to be told every setting again.
+            &["up"]
         } else {
             &["down", "--accept-risk=lose-ssh"]
         };
@@ -206,7 +207,16 @@ impl Tailscale for TailscaleCli {
         if id.0.is_empty() || !id.0.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(TsError::Failed("invalid profile".to_owned()));
         }
-        self.run(&["switch", &id.0], ACTION_TIMEOUT).await.map(drop)
+        let result = self.run(&["switch", &id.0], ACTION_TIMEOUT).await;
+        // Its exit status only says whether Tailscale is on afterwards, so what
+        // counts is where it ended.
+        let logins: Vec<Login> = self.query(&["switch", "--list", "--json"]).await?;
+        let active = logins.iter().find(|login| login.selected);
+        match (active, result) {
+            (Some(active), _) if active.id == id.0 => Ok(()),
+            (_, Err(error)) => Err(error),
+            (_, Ok(_)) => Err(TsError::Replaced),
+        }
     }
 }
 

@@ -75,6 +75,8 @@ pub enum TsError {
     Timeout,
     #[error("Tailscale: {0}")]
     Failed(String),
+    #[error("Tailscale replaced that profile with another one")]
+    Replaced,
     #[error("another Tailscale profile is in use")]
     InUse,
     #[error("the Tailscale profile has to log in again")]

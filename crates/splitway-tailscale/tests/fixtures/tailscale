@@ -13,6 +13,25 @@ case "$*" in
             cat "$here/refusal" >&2
             exit 1
         fi
+        case "$1" in
+            switch)
+                # A leftover profile leads to the one that replaced it.
+                chosen=$2
+                [ -f "$here/leads-to" ] && chosen=$(cat "$here/leads-to")
+                sed -i -e 's/"selected": *true/"selected": false/' \
+                    -e "/\"id\": *\"$chosen\"/,/\"selected\"/s/\"selected\": *false/\"selected\": true/" \
+                    "$here/profiles.json"
+                # It changes, and still fails without a word, if that one is off.
+                [ -f "$here/off" ] && echo "Tailscale is stopped." && exit 1
+                ;;
+            up)
+                # With its own login server, any option needs all the others.
+                if [ -f "$here/own-server" ] && [ $# -gt 1 ]; then
+                    echo "Error: changing settings via 'tailscale up' requires mentioning all" >&2
+                    exit 1
+                fi
+                ;;
+        esac
         exit 0
         ;;
 esac
