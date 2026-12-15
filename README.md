@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/menu.png" width="420" alt="The menu: a switch for the VPN, what goes through it, the destinations with the path each one takes, a field to add more, and Tailscale with its profile.">
+  <img src="docs/assets/demo.gif" width="430" alt="The menu in use: it opens on a VPN, the destinations with the path each one takes and Tailscale with its profile; a new domain is typed and added to the list; then the VPN is switched to carry all traffic and back to only the chosen destinations.">
 </p>
 
 Many company VPNs carry all your traffic, although only a few internal sites
