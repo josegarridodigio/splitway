@@ -5,7 +5,10 @@ use std::net::IpAddr;
 
 use ipnet::IpNet;
 
-use crate::{Learned, LocalNet, RuleId, RuleSet, Target, VpnId, rule::forbidden};
+use crate::{
+    Learned, LocalNet, RuleId, RuleSet, Target, VpnId,
+    rule::{forbidden, overlaps},
+};
 
 pub const MAX_ROUTES_PER_VPN: usize = 1000;
 
@@ -60,6 +63,64 @@ pub fn plan(rules: &RuleSet, learned: &Learned, net: &LocalNet) -> RoutePlan {
         }
     }
     plan
+}
+
+/// The routes to apply now, given which VPNs are healthy.
+///
+/// A destination whose VPN is down must go out directly. If a healthy VPN
+/// carries a wider range around it, that range is split to leave it out.
+pub fn effective(plan: &RoutePlan, healthy: &BTreeSet<VpnId>) -> BTreeMap<VpnId, BTreeSet<IpNet>> {
+    let owned = || {
+        plan.routes
+            .iter()
+            .flat_map(|(vpn, nets)| nets.iter().map(move |n| (vpn, n)))
+    };
+    let split = |vpn: &VpnId, range: &IpNet| {
+        // Only narrower prefixes win over a range, so only they can need a hole.
+        let inside: Vec<_> = owned()
+            .filter(|(v, n)| *v != vpn && *n != range && range.contains(*n))
+            .collect();
+        // The pieces of a split range are narrower than the range was, so they
+        // must also stay clear of the healthy VPNs they used to lose to.
+        let holes = if inside.iter().all(|(v, _)| healthy.contains(*v)) {
+            Vec::new()
+        } else {
+            inside.into_iter().map(|(_, n)| *n).collect()
+        };
+        let mut pieces = BTreeSet::new();
+        leave_out(*range, &holes, &mut pieces);
+        pieces
+    };
+    plan.routes
+        .iter()
+        .filter(|(vpn, _)| healthy.contains(*vpn))
+        .map(|(vpn, nets)| {
+            (
+                vpn.clone(),
+                nets.iter().flat_map(|net| split(vpn, net)).collect(),
+            )
+        })
+        .collect()
+}
+
+/// Adds to `out` the fewest prefixes that cover `range` except `holes`.
+fn leave_out(range: IpNet, holes: &[IpNet], out: &mut BTreeSet<IpNet>) {
+    if holes.is_empty() {
+        out.insert(range);
+        return;
+    }
+    if holes.iter().any(|hole| hole.contains(&range)) {
+        return;
+    }
+    // A hole is strictly inside, so the range has at least two halves.
+    for half in range.subnets(range.prefix_len() + 1).into_iter().flatten() {
+        let inside: Vec<IpNet> = holes
+            .iter()
+            .filter(|h| overlaps(&half, h))
+            .copied()
+            .collect();
+        leave_out(half, &inside, out);
+    }
 }
 
 #[cfg(test)]
@@ -197,6 +258,90 @@ mod tests {
         );
     }
 
+    fn planned(routes: &[(&str, &[&str])]) -> RoutePlan {
+        let routes = routes
+            .iter()
+            .map(|(vpn, nets)| {
+                (
+                    VpnId((*vpn).into()),
+                    nets.iter().map(|n| n.parse().unwrap()).collect(),
+                )
+            })
+            .collect();
+        RoutePlan {
+            routes,
+            issues: BTreeMap::new(),
+        }
+    }
+
+    fn applied(plan: &RoutePlan, healthy: &[&str]) -> RoutePlan {
+        let healthy = healthy.iter().map(|v| VpnId((*v).into())).collect();
+        RoutePlan {
+            routes: effective(plan, &healthy),
+            issues: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn down_vpn_leaves_a_hole_in_wider_ranges() {
+        let plan = planned(&[("a", &["203.0.113.10/32"]), ("b", &["203.0.113.0/24"])]);
+        let now = applied(&plan, &["b"]);
+        assert_eq!(routes(&now, "a"), [""; 0]);
+        assert_eq!(
+            routes(&now, "b"),
+            [
+                "203.0.113.0/29",
+                "203.0.113.8/31",
+                "203.0.113.11/32",
+                "203.0.113.12/30",
+                "203.0.113.16/28",
+                "203.0.113.32/27",
+                "203.0.113.64/26",
+                "203.0.113.128/25",
+            ]
+        );
+    }
+
+    #[test]
+    fn ipv6_ranges_are_split_too() {
+        let plan = planned(&[("a", &["2001:db8::1/128"]), ("b", &["2001:db8::/126"])]);
+        assert_eq!(
+            routes(&applied(&plan, &["b"]), "b"),
+            ["2001:db8::/128", "2001:db8::2/127"]
+        );
+    }
+
+    #[test]
+    fn narrower_healthy_routes_survive_inside_a_hole() {
+        let plan = planned(&[
+            ("a", &["203.0.113.0/25"]),
+            ("b", &["203.0.113.0/24", "203.0.113.10/32"]),
+        ]);
+        assert_eq!(
+            routes(&applied(&plan, &["b"]), "b"),
+            ["203.0.113.10/32", "203.0.113.128/25"]
+        );
+    }
+
+    #[test]
+    fn split_pieces_do_not_take_over_a_third_vpn() {
+        let plan = planned(&[
+            ("a", &["203.0.113.10/32"]),
+            ("b", &["203.0.113.0/24"]),
+            ("c", &["203.0.113.0/25"]),
+        ]);
+        let now = applied(&plan, &["b", "c"]);
+        assert_eq!(routes(&now, "b"), ["203.0.113.128/25"]);
+        assert_eq!(routes(&now, "c").len(), 7);
+    }
+
+    #[test]
+    fn nothing_changes_when_all_are_healthy() {
+        let plan = planned(&[("a", &["203.0.113.10/32"]), ("b", &["203.0.113.0/24"])]);
+        assert_eq!(applied(&plan, &["a", "b"]), plan);
+        assert_eq!(applied(&plan, &[]).routes, BTreeMap::new());
+    }
+
     proptest! {
         #[test]
         fn no_prefix_belongs_to_two_vpns(seen in proptest::collection::vec((0usize..4, 0u8..8), 0..40)) {
@@ -208,6 +353,35 @@ mod tests {
             let total: usize = plan.routes.values().map(BTreeSet::len).sum();
             let distinct: BTreeSet<_> = plan.routes.values().flatten().collect();
             prop_assert_eq!(total, distinct.len());
+        }
+
+        /// Longest prefix wins in the plan; the result must agree with that winner,
+        /// or with nobody when the winner is down.
+        #[test]
+        fn each_address_follows_its_winner_or_goes_direct(
+            nets in proptest::collection::btree_map((0u8..64, 26u8..=32), 0usize..3, 0..12),
+            healthy in proptest::collection::btree_set(0usize..3, 0..=3),
+        ) {
+            let vpn = |n: usize| VpnId(n.to_string());
+            let mut plan = RoutePlan::default();
+            let mut seen = BTreeSet::new();
+            for ((last, len), owner) in nets {
+                let net = IpNet::new([203, 0, 113, last].into(), len).unwrap().trunc();
+                if seen.insert(net) {
+                    plan.routes.entry(vpn(owner)).or_default().insert(net);
+                }
+            }
+            let healthy: BTreeSet<VpnId> = healthy.into_iter().map(vpn).collect();
+            let now = effective(&plan, &healthy);
+            let winner = |routes: &BTreeMap<VpnId, BTreeSet<IpNet>>, ip: IpAddr| {
+                let all = routes.iter().flat_map(|(v, nets)| nets.iter().map(move |n| (n, v)));
+                all.filter(|(n, _)| n.contains(&ip)).max_by_key(|(n, _)| n.prefix_len()).map(|(_, v)| v.clone())
+            };
+            for last in 0..64u8 {
+                let ip = IpAddr::from([203, 0, 113, last]);
+                let expected = winner(&plan.routes, ip).filter(|v| healthy.contains(v));
+                prop_assert_eq!(winner(&now, ip), expected, "address {}", ip);
+            }
         }
     }
 }
