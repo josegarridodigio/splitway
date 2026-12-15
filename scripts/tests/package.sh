@@ -24,6 +24,10 @@ chmod +x "$work"/stubs/*
 
 if [ -d "$1" ]; then
     version=$("$root/scripts/version.sh")
+    # Everything in it gets published.
+    extra=$(find "$1" -mindepth 1 -maxdepth 1 ! -name SHA256SUMS ! -name install.sh \
+        ! -name "splitway-$version-extension.zip" ! -name "splitway-$version-*-linux-musl.tar.gz" -printf '%f ')
+    [ -z "$extra" ] || fail "not part of a release: $extra"
     installer=$root/scripts/install.sh
     base="file://$(cd "$1" && pwd)"
 else
