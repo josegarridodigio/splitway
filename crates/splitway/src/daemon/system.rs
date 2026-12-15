@@ -1,0 +1,222 @@
+//! Reading the system's network, and bringing it in line with the rules.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::IpAddr,
+};
+
+use ipnet::IpNet;
+use splitway_core::{LocalNet, RuleSet, VpnId, effective, plan, routing_domains};
+use splitway_nm::{NmError, VpnState};
+use tokio::time::Instant;
+use tracing::warn;
+
+use super::{
+    engine::{Engine, RETRY},
+    health::Health,
+    policy::{Routing, VpnDns},
+    state::Applied,
+    vpn::{Vpn, upstream},
+};
+
+impl Engine {
+    pub(super) async fn sync(&mut self) {
+        self.sync_at = None;
+        self.refresh().await;
+        self.apply().await;
+    }
+
+    /// Reads what NetworkManager has now.
+    pub(super) async fn refresh(&mut self) {
+        if let Err(error) = self.read_network().await {
+            warn!(%error, "the network state could not be read");
+            self.sync_in(RETRY);
+        }
+        self.plan_reconnection();
+    }
+
+    async fn read_network(&mut self) -> Result<(), NmError> {
+        let network = self.outside.network.clone();
+        let profiles = network.profiles().await?;
+        self.vpns
+            .retain(|id, _| profiles.iter().any(|profile| profile.id == *id));
+        for profile in profiles {
+            let state = network.state(&profile.id).await?;
+            let config = self
+                .config
+                .vpns
+                .get(&profile.id)
+                .copied()
+                .unwrap_or_default();
+            let vpn = self.vpns.entry(profile.id.clone());
+            let vpn = vpn.or_insert_with(|| Vpn::new(profile.name.clone(), config));
+            vpn.name = profile.name;
+            match &state {
+                VpnState::Up(tunnel) => {
+                    if vpn
+                        .tunnel()
+                        .is_none_or(|current| current.device != tunnel.device)
+                    {
+                        vpn.health = Health::default();
+                        vpn.next_probe = Instant::now();
+                        vpn.backoff.reset();
+                        vpn.retry_at = None;
+                        vpn.auth_failed = false;
+                        vpn.stopping = false;
+                        vpn.connect_once = false;
+                        vpn.wanted = true;
+                        self.refresh_names_at = Instant::now();
+                    }
+                    let applied = self.state.applied.entry(profile.id).or_default();
+                    if applied.device != tunnel.device {
+                        *applied = Applied {
+                            device: tunnel.device.clone(),
+                            routes: BTreeSet::new(),
+                        };
+                    }
+                }
+                VpnState::Down => {
+                    self.state.applied.remove(&profile.id);
+                }
+                VpnState::Connecting | VpnState::NeedsAuth => {}
+            }
+            vpn.state = state;
+        }
+        let physical = network.physical().await?;
+        if self.physical.is_none() && physical.is_some() {
+            for vpn in self.vpns.values_mut() {
+                vpn.backoff.reset();
+                vpn.retry_at = None;
+            }
+        }
+        self.physical = physical;
+        Ok(())
+    }
+
+    fn plan_reconnection(&mut self) {
+        if self.suspended || self.physical.is_none() {
+            return;
+        }
+        let now = Instant::now();
+        for vpn in self.vpns.values_mut() {
+            if vpn.state != VpnState::Down || vpn.retry_at.is_some() || vpn.auth_failed {
+                continue;
+            }
+            if vpn.connect_once {
+                vpn.retry_at = Some(now);
+            } else if vpn.wanted && vpn.config.managed && vpn.config.reconnect {
+                vpn.retry_at = Some(now + vpn.backoff.next());
+            }
+        }
+    }
+
+    /// Brings routes, DNS and everything shown in line with the rules.
+    pub(super) async fn apply(&mut self) {
+        let local = self.local();
+        let plan = plan(&self.config.rules, &self.state.learned, &local);
+        let healthy: BTreeSet<VpnId> = self
+            .vpns
+            .iter()
+            .filter(|(_, vpn)| vpn.is_healthy())
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.apply_routes(effective(&plan, &healthy), &local).await;
+        self.apply_dns().await;
+        self.share_routing();
+        self.track_outages();
+        self.publish(&plan);
+        self.store();
+    }
+
+    async fn apply_routes(
+        &mut self,
+        mut wanted: BTreeMap<VpnId, BTreeSet<IpNet>>,
+        local: &LocalNet,
+    ) {
+        let mut refused = BTreeSet::new();
+        for (id, vpn) in &self.vpns {
+            let Some(tunnel) = vpn.tunnel() else { continue };
+            let Some(applied) = self.state.applied.get_mut(id) else {
+                continue;
+            };
+            let mut routes = wanted.remove(id).unwrap_or_default();
+            if vpn.config.managed {
+                // An unresponsive VPN keeps this one, to notice when it is back.
+                let reachable = |ip: &&IpAddr| {
+                    !local.gateways.contains(*ip) && !local.vpn_servers.contains(*ip)
+                };
+                routes.extend(
+                    tunnel
+                        .dns
+                        .iter()
+                        .filter(reachable)
+                        .map(|ip| IpNet::from(*ip)),
+                );
+            }
+            // These exist already and are not ours to remove later.
+            routes.retain(|route| !tunnel.pushed.contains(route));
+            let add: BTreeSet<_> = routes.difference(&applied.routes).copied().collect();
+            let remove: BTreeSet<_> = applied.routes.difference(&routes).copied().collect();
+            if add.is_empty() && remove.is_empty() {
+                continue;
+            }
+            match self
+                .outside
+                .network
+                .apply_routes(tunnel, &add, &remove)
+                .await
+            {
+                Ok(()) => applied.routes = routes,
+                Err(error) => {
+                    warn!(%error, "routes could not be changed");
+                    refused.insert(id.clone());
+                }
+            }
+        }
+        if !refused.is_empty() {
+            self.sync_in(RETRY);
+        }
+        self.refused = refused;
+    }
+
+    async fn apply_dns(&mut self) {
+        let mut rules = RuleSet::default();
+        for (index, rule) in self.config.rules.iter().enumerate() {
+            if self
+                .vpns
+                .get(&rule.vpn)
+                .is_some_and(|vpn| vpn.config.managed)
+            {
+                rules.restore(index, rule.clone());
+            }
+        }
+        let domains = routing_domains(&rules);
+        if self.domains.as_ref() == Some(&domains) {
+            return;
+        }
+        match self.outside.network.ensure_dns_tun(&domains).await {
+            Ok(()) => self.domains = Some(domains),
+            Err(error) => {
+                warn!(%error, "the DNS device could not be set up");
+                self.domains = None;
+                self.sync_in(RETRY);
+            }
+        }
+    }
+
+    fn share_routing(&self) {
+        let vpns = self.managed().map(|(id, vpn)| {
+            let upstream = vpn.is_healthy().then(|| vpn.upstream()).flatten();
+            let has_ipv6 = vpn.is_healthy() && vpn.tunnel().is_some_and(|t| t.has_ipv6);
+            (id.clone(), VpnDns { upstream, has_ipv6 })
+        });
+        self.out.policy.set(Routing {
+            rules: self.config.rules.clone(),
+            vpns: vpns.collect(),
+            physical: self
+                .physical
+                .as_ref()
+                .and_then(|p| upstream(&p.interface, &p.dns)),
+        });
+    }
+}

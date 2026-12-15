@@ -1,0 +1,521 @@
+//! The daemon on a simulated system.
+
+mod support;
+
+use std::{fs, net::IpAddr, time::Duration};
+
+use splitway::daemon::{Command, CommandError, Notice, RuleState, VpnHealth};
+use splitway_core::{Config, VpnConfig, VpnId, Warning};
+use splitway_dns::{Policy, Route};
+use splitway_nm::VpnState;
+use support::{ALWAYS_ON, Fake, ORIGINAL, OnConnect, Rig, config, office, physical};
+
+/// The route to the VPN's own DNS server, present while it is connected.
+const DNS: &str = "198.51.100.1/32";
+
+fn lost() -> Notice {
+    Notice::VpnLost("OFFICE".into())
+}
+
+fn back() -> Notice {
+    Notice::VpnBack("OFFICE".into())
+}
+
+#[tokio::test(start_paused = true)]
+async fn adding_a_rule_applies_without_reconnect() {
+    let rig = Rig::start(&[]).await;
+    assert_eq!(rig.health(), VpnHealth::Healthy);
+    let outcome = rig.add("203.0.113.7").await;
+    assert!(outcome.changed);
+    assert_eq!(rig.routes(), [DNS, "203.0.113.7/32"]);
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    assert_eq!(rig.connections(), 1);
+    let saved = Config::load(&rig.dir.path().join("config.toml")).unwrap();
+    assert_eq!(saved.rules.iter().count(), 1);
+
+    rig.send(Command::RemoveRule(outcome.rule.unwrap())).await;
+    assert_eq!(rig.routes(), [DNS]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn adding_twice_changes_nothing() {
+    let rig = Rig::start(&[]).await;
+    let first = rig.add("build.example.com").await;
+    let second = rig.add("https://BUILD.example.com/job").await;
+    assert_eq!((second.changed, second.rule), (false, first.rule));
+    let other = Command::AddRule {
+        target: "build.example.com".into(),
+        vpn: VpnId("lab".into()),
+    };
+    assert_eq!(
+        rig.daemon.send(other).await,
+        Err(CommandError::Duplicate("build.example.com".into()))
+    );
+    assert_eq!(rig.snapshot().rules.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn bad_requests_are_refused_with_a_reason() {
+    let rig = Rig::start(&[]).await;
+    let add = |target: &str, vpn: &str| Command::AddRule {
+        target: target.into(),
+        vpn: VpnId(vpn.into()),
+    };
+    let sent = rig.daemon.send(add("nonsense", "office")).await;
+    assert!(matches!(sent, Err(CommandError::Invalid(_))), "{sent:?}");
+    let sent = rig.daemon.send(add("192.0.2.1", "office")).await;
+    assert!(matches!(sent, Err(CommandError::Forbidden(_))), "{sent:?}");
+    assert_eq!(
+        rig.daemon.send(add("203.0.113.7", "nope")).await,
+        Err(CommandError::UnknownVpn)
+    );
+    assert_eq!(
+        rig.daemon.send(Command::UndoRemove).await,
+        Err(CommandError::NothingToUndo)
+    );
+    let missing = Command::RemoveRule(splitway_core::RuleId(99));
+    assert_eq!(
+        rig.daemon.send(missing).await,
+        Err(CommandError::UnknownRule)
+    );
+    let outcome = rig.add("192.0.2.77").await;
+    assert_eq!(
+        outcome.warnings,
+        [Warning::OverlapsLocalSubnet(
+            "192.0.2.0/24".parse().unwrap()
+        )]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_that_cannot_be_saved_is_not_made() {
+    let rig = Rig::start(&[]).await;
+    // A directory in the file's place makes the rename fail.
+    fs::create_dir(rig.dir.path().join("config.toml")).unwrap();
+    let command = Command::AddRule {
+        target: "203.0.113.7".into(),
+        vpn: office(),
+    };
+    assert!(matches!(
+        rig.daemon.send(command).await,
+        Err(CommandError::Storage(_))
+    ));
+    assert_eq!(rig.snapshot().rules, []);
+    assert_eq!(rig.routes(), [DNS]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn removing_then_undo_restores_the_rule_and_its_route() {
+    let rig = Rig::start(&[("*.example.com", "office"), ("203.0.113.7", "office")]).await;
+    rig.learn(0, [203, 0, 113, 20]).await;
+    let removed = rig.rule(0);
+    rig.send(Command::RemoveRule(removed.id)).await;
+    assert_eq!(rig.routes(), [DNS, "203.0.113.7/32"]);
+    rig.send(Command::UndoRemove).await;
+    assert_eq!(rig.rule(0), removed);
+    assert_eq!(rig.routes(), [DNS, "203.0.113.7/32", "203.0.113.20/32"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn disabled_rules_have_no_route_and_no_dns() {
+    let rig = Rig::start(&[("build.example.com", "office")]).await;
+    rig.learn(0, [203, 0, 113, 20]).await;
+    assert_eq!(
+        rig.fake.world().domains.iter().collect::<Vec<_>>(),
+        ["build.example.com"]
+    );
+    rig.send(Command::SetRuleEnabled(rig.rule(0).id, false))
+        .await;
+    assert_eq!(rig.state(0), RuleState::Disabled);
+    assert_eq!(rig.routes(), [DNS]);
+    assert!(rig.fake.world().domains.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_learned_address_is_routed_when_learned_returns() {
+    let rig = Rig::start(&[("*.example.com", "office")]).await;
+    assert_eq!(rig.state(0), RuleState::Pending);
+    let start = tokio::time::Instant::now();
+    rig.learn(0, [203, 0, 113, 20]).await;
+    assert!(start.elapsed() < Duration::from_millis(100));
+    assert_eq!(rig.routes(), [DNS, "203.0.113.20/32"]);
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    assert_eq!(rig.rule(0).addresses, [IpAddr::from([203, 0, 113, 20])]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn via_vpn_needs_kernel_confirmation() {
+    let rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    rig.fake.world().kernel_ignores_routes = true;
+    rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+    rig.settle().await;
+    let rule = rig.rule(0);
+    assert_eq!(rule.state, RuleState::Error);
+    assert!(rule.detail.unwrap().contains("eth0"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn lost_routes_are_put_back() {
+    let rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    rig.fake
+        .world()
+        .routes
+        .values_mut()
+        .for_each(std::collections::BTreeSet::clear);
+    rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+    rig.wait(2).await;
+    assert_eq!(rig.routes(), [DNS, "203.0.113.7/32"]);
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+}
+
+#[tokio::test(start_paused = true)]
+async fn refused_routes_are_pending_and_tried_again() {
+    let rig = Rig::start(&[]).await;
+    rig.fake.world().refuse_routes = true;
+    rig.add("203.0.113.7").await;
+    assert_eq!(rig.state(0), RuleState::Pending);
+    rig.fake.world().refuse_routes = false;
+    rig.wait(6).await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+}
+
+#[tokio::test(start_paused = true)]
+async fn three_failed_checks_withdraw_routes_and_two_successes_restore_them() {
+    let mut rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    rig.wait(5).await;
+    rig.fake.world().vpns.get_mut("office").unwrap().alive = false;
+    rig.wait(30).await;
+    assert_eq!(rig.health(), VpnHealth::Healthy);
+    rig.wait(15).await;
+    assert_eq!(rig.health(), VpnHealth::Unresponsive);
+    assert_eq!(rig.state(0), RuleState::Direct);
+    // Only the way to its DNS server stays, to notice when it is back.
+    assert_eq!(rig.routes(), [DNS]);
+    rig.wait(6).await;
+    assert_eq!(rig.notices(), [lost()]);
+
+    rig.fake.world().vpns.get_mut("office").unwrap().alive = true;
+    rig.wait(30).await;
+    assert_eq!(rig.health(), VpnHealth::Healthy);
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    assert_eq!(rig.notices(), [back()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn health_check_waits_for_a_first_answer() {
+    let fake = Fake::new();
+    fake.world().vpns.get_mut("office").unwrap().alive = false;
+    let rig = Rig::with(
+        fake,
+        config(&[("203.0.113.7", "office")], &["office"]),
+        tempfile::tempdir().unwrap(),
+    )
+    .await;
+    rig.wait(300).await;
+    assert_eq!(rig.health(), VpnHealth::Healthy);
+}
+
+#[tokio::test(start_paused = true)]
+async fn backoff_is_5_10_20_up_to_300_seconds() {
+    let rig = Rig::start(&[]).await;
+    rig.fake.world().vpns.get_mut("office").unwrap().on_connect = OnConnect::Fails;
+    rig.fake.world().calls.clear();
+    rig.fake.world().down("office", false);
+    rig.wait(2000).await;
+    let calls = rig.fake.world().calls.clone();
+    let at: Vec<u64> = calls
+        .iter()
+        .filter(|(_, c)| c == "connect office")
+        .map(|(t, _)| t.as_secs())
+        .collect();
+    let gaps: Vec<u64> = at.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!((5..=7).contains(&at[0]), "{at:?}");
+    for (gap, expected) in gaps.iter().zip([10, 20, 40, 80, 160, 300, 300]) {
+        assert!(gap.abs_diff(expected) <= 1, "{gaps:?}");
+    }
+    assert!(gaps.len() >= 7, "{gaps:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn auth_failure_stops_retries_until_turned_on_again() {
+    let mut rig = Rig::start(&[]).await;
+    rig.fake.world().vpns.get_mut("office").unwrap().on_connect = OnConnect::RejectsPassword;
+    rig.fake.world().down("office", false);
+    rig.wait(3600).await;
+    assert_eq!(rig.connections(), 2);
+    assert_eq!(rig.health(), VpnHealth::AuthFailed);
+    assert!(rig.notices().contains(&Notice::AuthFailed("OFFICE".into())));
+    rig.fake.world().vpns.get_mut("office").unwrap().on_connect = OnConnect::Works;
+    rig.send(Command::SetVpnOn(office(), true)).await;
+    rig.settle().await;
+    assert_eq!(rig.health(), VpnHealth::Healthy);
+}
+
+#[tokio::test(start_paused = true)]
+async fn manual_off_is_silent_and_stops_reconnect() {
+    let mut rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    rig.send(Command::SetVpnOn(office(), false)).await;
+    rig.wait(3600).await;
+    assert_eq!(
+        (rig.health(), rig.state(0)),
+        (VpnHealth::Off, RuleState::Direct)
+    );
+    // The same from GNOME's own menu, after turning it on there.
+    rig.fake.world().up("office");
+    rig.settle().await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    rig.fake.world().down("office", true);
+    rig.wait(3600).await;
+    assert_eq!(rig.connections(), 1);
+    assert_eq!(rig.notices(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drop_after_being_turned_on_outside_is_recovered() {
+    let rig = Rig::start(&[]).await;
+    rig.send(Command::SetVpnOn(office(), false)).await;
+    rig.fake.world().up("office");
+    rig.settle().await;
+    rig.fake.world().down("office", false);
+    rig.wait(10).await;
+    assert_eq!(rig.health(), VpnHealth::Healthy);
+}
+
+#[tokio::test(start_paused = true)]
+async fn short_drop_is_silent() {
+    let mut rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    rig.fake.world().down("office", false);
+    rig.wait(3).await;
+    assert_eq!(rig.state(0), RuleState::Direct);
+    rig.fake.world().up("office");
+    rig.wait(60).await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    assert_eq!(rig.notices(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_notice_per_drop_and_recovery() {
+    let mut rig = Rig::start(&[]).await;
+    rig.fake.world().vpns.get_mut("office").unwrap().on_connect = OnConnect::Fails;
+    rig.fake.world().down("office", false);
+    rig.wait(600).await;
+    assert_eq!(rig.notices(), [lost()]);
+    rig.fake.world().up("office");
+    rig.wait(60).await;
+    assert_eq!(rig.notices(), [back()]);
+
+    rig.send(Command::SetNotifications(false)).await;
+    rig.fake.world().down("office", false);
+    rig.wait(60).await;
+    assert_eq!(rig.notices(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sleep_is_silent_and_waking_reconnects() {
+    let mut rig = Rig::start(&[("203.0.113.7", "office")]).await;
+    rig.daemon.suspending(true).await;
+    rig.fake.world().network_is(None);
+    rig.fake.world().down("office", false);
+    rig.wait(3600).await;
+    assert_eq!(rig.connections(), 1);
+    rig.daemon.suspending(false).await;
+    rig.wait(3).await;
+    rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+    rig.wait(10).await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    assert_eq!(rig.notices(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_tried_without_a_network() {
+    let rig = Rig::start(&[]).await;
+    rig.fake.world().network_is(None);
+    rig.fake.world().down("office", false);
+    rig.wait(600).await;
+    assert_eq!(rig.connections(), 1);
+    rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+    rig.wait(7).await;
+    assert_eq!(rig.connections(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn network_change_rereads_physical_dns() {
+    let rig = Rig::start(&[("build.example.com", "office")]).await;
+    let policy = rig.daemon.policy();
+    assert_eq!(
+        policy.physical().unwrap().servers,
+        ["192.0.2.53:53".parse().unwrap()]
+    );
+    rig.fake.world().down("office", false);
+    rig.fake
+        .world()
+        .network_is(Some(physical([198, 51, 100, 53])));
+    rig.settle().await;
+    assert_eq!(
+        policy.physical().unwrap().servers,
+        ["198.51.100.53:53".parse().unwrap()]
+    );
+    let name = "build.example.com".parse().unwrap();
+    assert!(matches!(
+        policy.classify(&name),
+        Route::Vpn { upstream: None, .. }
+    ));
+    rig.wait(10).await;
+    let Route::Vpn {
+        upstream: Some(upstream),
+        ..
+    } = policy.classify(&name)
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (upstream.interface.as_str(), &upstream.servers[..]),
+        ("tun-office", &["198.51.100.1:53".parse().unwrap()][..])
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dead_vpn_sends_its_destinations_direct_even_inside_another() {
+    let rig = Rig::start(&[("203.0.113.0/24", "lab"), ("203.0.113.10", "office")]).await;
+    assert_eq!(
+        (rig.state(0), rig.state(1)),
+        (RuleState::ViaVpn, RuleState::ViaVpn)
+    );
+    rig.send(Command::SetVpnOn(office(), false)).await;
+    assert_eq!(rig.state(1), RuleState::Direct);
+    // The DNS server's route, and the range without one address.
+    assert_eq!(rig.fake.world().routes_of("lab").len(), 1 + 8);
+}
+
+#[tokio::test(start_paused = true)]
+async fn conflicts_are_shown_on_the_later_rule() {
+    let rig = Rig::start(&[("a.example.com", "office"), ("b.example.com", "lab")]).await;
+    rig.learn(0, [203, 0, 113, 10]).await;
+    rig.learn(1, [203, 0, 113, 10]).await;
+    assert_eq!(
+        (rig.state(0), rig.state(1)),
+        (RuleState::ViaVpn, RuleState::Conflict)
+    );
+    assert!(rig.rule(1).detail.unwrap().contains("a.example.com"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn exact_domains_refresh_every_5_minutes() {
+    let rig = Rig::start(&[("build.example.com", "office"), ("*.example.net", "office")]).await;
+    let refreshed = || rig.fake.world().refreshed.clone();
+    assert_eq!(refreshed(), ["build.example.com"]);
+    rig.wait(301).await;
+    assert_eq!(refreshed().len(), 2);
+    rig.add("new.example.com").await;
+    rig.settle().await;
+    assert_eq!(refreshed().last().unwrap(), "new.example.com");
+}
+
+#[tokio::test(start_paused = true)]
+async fn learned_addresses_and_stale_routes_survive_a_restart() {
+    let rig = Rig::start(&[("*.example.com", "office"), ("203.0.113.7", "office")]).await;
+    rig.learn(0, [203, 0, 113, 20]).await;
+    rig.settle().await;
+    let Rig {
+        fake, daemon, dir, ..
+    } = rig;
+    // Killed without a chance to clean up, and a rule edited away meanwhile.
+    drop(daemon);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let rig = Rig::with(
+        fake,
+        config(&[("*.example.com", "office")], &["office"]),
+        dir,
+    )
+    .await;
+    assert_eq!(rig.routes(), [DNS, "203.0.113.20/32"]);
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    assert_eq!(rig.connections(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_of_networkmanager_is_repaired() {
+    let rig = Rig::start(&[("build.example.com", "office"), ("203.0.113.7", "office")]).await;
+    rig.fake.world().networkmanager_restarts();
+    rig.settle().await;
+    assert_eq!(rig.fake.world().domains.len(), 1);
+    assert_eq!(rig.routes(), [DNS, "203.0.113.7/32"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn managing_and_unmanaging_a_vpn_reconnects_it_and_restores_the_profile() {
+    let fake = Fake::new();
+    fake.world().up("office");
+    let mut rig = Rig::with(
+        fake,
+        config(&[("203.0.113.7", "office")], &[]),
+        tempfile::tempdir().unwrap(),
+    )
+    .await;
+    assert_eq!(rig.state(0), RuleState::Direct);
+    assert_eq!(rig.fake.world().calls, []);
+
+    rig.send(Command::SetVpnConfig(office(), ALWAYS_ON)).await;
+    rig.wait(10).await;
+    assert!(rig.fake.world().vpns["office"].profile.never_default4);
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    assert_eq!(rig.connections(), 1);
+
+    rig.send(Command::SetVpnConfig(office(), VpnConfig::default()))
+        .await;
+    rig.wait(10).await;
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+    assert!(matches!(
+        rig.fake.world().vpns["office"].state,
+        VpnState::Up(_)
+    ));
+    assert_eq!(rig.state(0), RuleState::Direct);
+    assert_eq!(rig.routes(), [""; 0]);
+    assert_eq!(rig.notices(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn changing_only_preferences_does_not_reconnect() {
+    let rig = Rig::start(&[]).await;
+    let config = VpnConfig {
+        reconnect: false,
+        ..ALWAYS_ON
+    };
+    rig.send(Command::SetVpnConfig(office(), config)).await;
+    rig.fake.world().down("office", false);
+    rig.wait(600).await;
+    assert_eq!(rig.connections(), 1);
+    assert_eq!(rig.fake.world().count("disconnect office"), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn connect_at_login_is_optional() {
+    let mut config = config(&[], &["office"]);
+    config.vpns.insert(
+        office(),
+        VpnConfig {
+            connect_at_login: false,
+            ..ALWAYS_ON
+        },
+    );
+    let rig = Rig::with(Fake::new(), config, tempfile::tempdir().unwrap()).await;
+    rig.wait(600).await;
+    assert_eq!(rig.connections(), 0);
+    rig.send(Command::SetVpnOn(office(), true)).await;
+    rig.settle().await;
+    assert_eq!(rig.health(), VpnHealth::Healthy);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_returns_dns_to_normal() {
+    let rig = Rig::start(&[("build.example.com", "office")]).await;
+    let policy = rig.daemon.policy();
+    rig.daemon.clone().shutdown().await;
+    assert!(rig.fake.world().domains.is_empty());
+    assert_eq!(
+        rig.daemon.send(Command::UndoRemove).await,
+        Err(CommandError::Stopped)
+    );
+    // An answer still in flight must not hang.
+    policy.learned(splitway_core::RuleId(1), &[]).await;
+}

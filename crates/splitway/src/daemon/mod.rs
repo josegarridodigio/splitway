@@ -1,0 +1,257 @@
+//! The daemon: keeps the system's routes in step with the user's rules.
+
+mod commands;
+mod engine;
+mod health;
+mod kernel;
+mod policy;
+mod reconnect;
+mod state;
+mod system;
+mod view;
+mod vpn;
+
+use std::{net::IpAddr, path::PathBuf, sync::Arc};
+
+use async_trait::async_trait;
+use ipnet::IpNet;
+use serde::Serialize;
+use splitway_core::{Config, DomainName, RuleId, VpnConfig, VpnId, Warning};
+use splitway_dns::Upstream;
+use splitway_nm::Network;
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
+
+pub use kernel::{Kernel, Netlink};
+pub use policy::DaemonPolicy;
+
+/// A change the user, the CLI or an agent asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    AddRule {
+        target: String,
+        vpn: VpnId,
+    },
+    RemoveRule(RuleId),
+    /// Puts back the last removed rule.
+    UndoRemove,
+    SetRuleEnabled(RuleId, bool),
+    SetVpnOn(VpnId, bool),
+    SetVpnConfig(VpnId, VpnConfig),
+    SetNotifications(bool),
+}
+
+/// What a command did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// False when things were already as asked.
+    pub changed: bool,
+    pub rule: Option<RuleId>,
+    pub warnings: Vec<Warning>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CommandError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Forbidden(String),
+    #[error("{0} is already in the list, for another VPN")]
+    Duplicate(String),
+    #[error("there is no such VPN")]
+    UnknownVpn,
+    #[error("there is no such rule")]
+    UnknownRule,
+    #[error("there is no removed rule to bring back")]
+    NothingToUndo,
+    #[error("the configuration could not be saved: {0}")]
+    Storage(String),
+    #[error("{0}")]
+    Network(String),
+    #[error("the daemon is stopping")]
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuleState {
+    Disabled,
+    /// Every known address was confirmed by the kernel to use the VPN.
+    ViaVpn,
+    /// The VPN is down or not managed: the destination goes out directly.
+    Direct,
+    /// No address is known yet, or its route is not in place yet.
+    Pending,
+    Conflict,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VpnHealth {
+    Off,
+    Connecting,
+    NeedsAuth,
+    Healthy,
+    /// Connected, but nothing comes back through it.
+    Unresponsive,
+    AuthFailed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VpnView {
+    pub id: VpnId,
+    pub name: String,
+    #[serde(flatten)]
+    pub config: VpnConfig,
+    pub health: VpnHealth,
+    pub interface: Option<String>,
+    /// Routes the server asked for: they use this VPN without any rule.
+    pub pushed: Vec<IpNet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuleView {
+    pub id: RuleId,
+    pub target: String,
+    pub vpn: VpnId,
+    pub enabled: bool,
+    pub state: RuleState,
+    pub detail: Option<String>,
+    pub addresses: Vec<IpAddr>,
+}
+
+/// Everything a user interface needs to draw.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Snapshot {
+    pub vpns: Vec<VpnView>,
+    pub rules: Vec<RuleView>,
+    pub notifications: bool,
+}
+
+/// Something worth interrupting the user for. Holds the VPN's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    VpnLost(String),
+    VpnBack(String),
+    AuthFailed(String),
+}
+
+/// DNS work the daemon starts by itself.
+#[async_trait]
+pub trait Resolver: Send + Sync {
+    /// Whether the VPN's own servers answer.
+    async fn alive(&self, upstream: &Upstream) -> bool;
+
+    /// Resolves a listed name again. What it finds arrives through the policy.
+    async fn refresh(&self, name: &DomainName);
+}
+
+/// Where the daemon keeps its files.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    pub config: PathBuf,
+    pub state: PathBuf,
+}
+
+/// What the engine receives from outside.
+#[derive(Debug)]
+enum Input {
+    Command(Command, oneshot::Sender<Result<Outcome, CommandError>>),
+    Learned(
+        RuleId,
+        Vec<(IpAddr, std::time::Duration)>,
+        oneshot::Sender<()>,
+    ),
+    Probed {
+        vpn: VpnId,
+        device: String,
+        alive: bool,
+    },
+    Suspending(bool),
+    Shutdown(oneshot::Sender<()>),
+}
+
+/// A running daemon.
+#[derive(Debug, Clone)]
+pub struct Handle {
+    input: mpsc::Sender<Input>,
+    snapshot: watch::Receiver<Snapshot>,
+    notices: broadcast::Sender<Notice>,
+    policy: DaemonPolicy,
+}
+
+#[derive(Debug)]
+pub struct Daemon;
+
+impl Daemon {
+    /// Starts the daemon with a configuration already loaded.
+    pub fn spawn(
+        config: Config,
+        network: Arc<dyn Network>,
+        kernel: Arc<dyn Kernel>,
+        resolver: impl FnOnce(DaemonPolicy) -> Arc<dyn Resolver>,
+        paths: Paths,
+    ) -> Handle {
+        let (input, inbox) = mpsc::channel(64);
+        let (publish, snapshot) = watch::channel(Snapshot::default());
+        let (notices, _) = broadcast::channel(16);
+        let policy = DaemonPolicy::new(&input);
+        let resolver = resolver(policy.clone());
+        let outside = engine::Outside {
+            network,
+            kernel,
+            resolver,
+        };
+        let outputs = engine::Outputs {
+            input: input.downgrade(),
+            publish,
+            notices: notices.clone(),
+            policy: policy.clone(),
+        };
+        tokio::spawn(engine::run(config, outside, outputs, inbox, paths));
+        Handle {
+            input,
+            snapshot,
+            notices,
+            policy,
+        }
+    }
+}
+
+impl Handle {
+    /// Applies a change. The snapshot already shows it when this returns.
+    ///
+    /// # Errors
+    /// The change is not valid or could not be made. Nothing changed then.
+    pub async fn send(&self, command: Command) -> Result<Outcome, CommandError> {
+        let (reply, answer) = oneshot::channel();
+        let sent = self.input.send(Input::Command(command, reply)).await;
+        sent.map_err(|_| CommandError::Stopped)?;
+        answer.await.map_err(|_| CommandError::Stopped)?
+    }
+
+    pub fn snapshot(&self) -> watch::Receiver<Snapshot> {
+        self.snapshot.clone()
+    }
+
+    pub fn notices(&self) -> broadcast::Receiver<Notice> {
+        self.notices.subscribe()
+    }
+
+    pub fn policy(&self) -> DaemonPolicy {
+        self.policy.clone()
+    }
+
+    /// Tells the daemon the machine is about to sleep, or has woken up.
+    pub async fn suspending(&self, suspending: bool) {
+        let _ = self.input.send(Input::Suspending(suspending)).await;
+    }
+
+    /// Stops the daemon and removes the DNS device, so that names resolve as usual.
+    pub async fn shutdown(self) {
+        let (done, finished) = oneshot::channel();
+        if self.input.send(Input::Shutdown(done)).await.is_ok() {
+            let _ = finished.await;
+        }
+    }
+}

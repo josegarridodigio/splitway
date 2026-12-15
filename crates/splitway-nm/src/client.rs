@@ -508,6 +508,10 @@ impl NetworkManager {
                 Some(match (state, reason) {
                     (6, 9 | 10) => NmEvent::VpnFailed(vpn, FailReason::Credentials),
                     (6, _) => NmEvent::VpnFailed(vpn, FailReason::Other(reason)),
+                    (7, _) => NmEvent::VpnStopped {
+                        vpn,
+                        by_user: reason == 2,
+                    },
                     _ => NmEvent::VpnChanged(vpn),
                 })
             }

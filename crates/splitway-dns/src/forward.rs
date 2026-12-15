@@ -2,7 +2,10 @@
 
 use std::{io, net::SocketAddr, time::Duration};
 
-use hickory_proto::op::{Message, ResponseCode};
+use hickory_proto::{
+    op::{Message, ResponseCode},
+    rr::{Name, RecordType},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpSocket, UdpSocket},
@@ -19,6 +22,23 @@ const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(2);
 pub struct Upstream {
     pub servers: Vec<SocketAddr>,
     pub interface: String,
+}
+
+/// Whether any of the servers answers at all, whatever the answer is.
+pub async fn probe(upstream: &Upstream) -> bool {
+    let mut message = Message::query();
+    message.metadata.recursion_desired = true;
+    message.add_query(hickory_proto::op::Query::query(
+        Name::root(),
+        RecordType::NS,
+    ));
+    let Ok(bytes) = message.to_vec() else {
+        return false;
+    };
+    let Some(query) = Query::parse(&bytes) else {
+        return false;
+    };
+    forward(&query, &bytes, [upstream.clone()]).await.is_some()
 }
 
 /// An upstream answer, as received and decoded.

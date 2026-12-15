@@ -9,7 +9,7 @@ use hickory_proto::{
     rr::{RData, RecordType, rdata::CNAME},
 };
 use splitway_core::RuleId;
-use splitway_dns::{Responder, Route, Transport};
+use splitway_dns::{Responder, Route, Transport, probe};
 use support::{FakePolicy, Server, Zone, address, query, txt};
 use tokio::time::Instant;
 
@@ -260,4 +260,11 @@ async fn mismatched_reply_is_ignored() {
     let responder = Responder::new(FakePolicy::new(vpn(&server)));
     let answer = ask(&responder, "a.example.com", RecordType::A).await;
     assert_eq!(ips(&answer), [IpAddr::from([203, 0, 113, 1])]);
+}
+
+#[tokio::test]
+async fn probe_tells_a_live_server_from_a_silent_one() {
+    assert!(probe(&Server::start(Zone::new()).await.upstream()).await);
+    assert!(probe(&Server::start(Zone::refusing()).await.upstream()).await);
+    assert!(!probe(&Server::silent().await.upstream()).await);
 }

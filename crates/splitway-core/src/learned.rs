@@ -1,7 +1,7 @@
 //! Addresses learned from DNS answers, and when to forget them.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     net::IpAddr,
     time::{Duration, SystemTime},
 };
@@ -46,6 +46,11 @@ impl Learned {
     /// The addresses of a rule, oldest first.
     pub fn addresses(&self, rule: RuleId) -> impl Iterator<Item = IpAddr> {
         self.by_rule.get(&rule).into_iter().flatten().map(|e| e.ip)
+    }
+
+    /// Forgets the addresses of every other rule.
+    pub fn retain_rules(&mut self, rules: &BTreeSet<RuleId>) {
+        self.by_rule.retain(|rule, _| rules.contains(rule));
     }
 
     pub fn forget(&mut self, rule: RuleId) {

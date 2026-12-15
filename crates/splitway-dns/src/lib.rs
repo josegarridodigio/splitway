@@ -9,6 +9,6 @@ mod message;
 mod responder;
 mod stack;
 
-pub use forward::Upstream;
+pub use forward::{Upstream, probe};
 pub use responder::{Policy, Responder, Route, Transport};
 pub use stack::{PacketIo, open_tun, serve};

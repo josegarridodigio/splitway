@@ -364,8 +364,16 @@ async fn credential_failure_is_distinguished() {
             NmEvent::VpnFailed(office(), expected)
         );
     }
-    fake.vpn_state_signal(7, 2).await;
-    assert_eq!(next(&mut events).await, NmEvent::VpnChanged(office()));
+    for (reason, by_user) in [(2, true), (3, false)] {
+        fake.vpn_state_signal(7, reason).await;
+        assert_eq!(
+            next(&mut events).await,
+            NmEvent::VpnStopped {
+                vpn: office(),
+                by_user
+            }
+        );
+    }
 }
 
 #[tokio::test]

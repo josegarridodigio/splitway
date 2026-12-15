@@ -14,6 +14,7 @@ use std::{collections::BTreeSet, net::IpAddr};
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 use ipnet::IpNet;
+use serde::{Deserialize, Serialize};
 use splitway_core::{DomainName, LocalNet, VpnId};
 
 pub use client::NetworkManager;
@@ -56,7 +57,7 @@ pub struct Physical {
 }
 
 /// The values of a profile before Splitway managed it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedProfile {
     pub never_default4: bool,
     pub never_default6: bool,
@@ -73,6 +74,11 @@ pub enum FailReason {
 pub enum NmEvent {
     VpnChanged(VpnId),
     VpnFailed(VpnId, FailReason),
+    /// The connection ended. `by_user` covers every program acting for the user.
+    VpnStopped {
+        vpn: VpnId,
+        by_user: bool,
+    },
     /// An address, route, DNS server or connection changed somewhere.
     NetworkChanged,
     /// NetworkManager started again and knows nothing about us.
