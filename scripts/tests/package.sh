@@ -18,6 +18,7 @@ for name in systemctl gnome-extensions; do
     printf '#!/bin/sh\n' >"$work/stubs/$name"
 done
 printf '#!/bin/sh\necho "GNOME Shell 50.1"\n' >"$work/stubs/gnome-shell"
+# shellcheck disable=SC2016 # The stub expands it.
 printf '#!/bin/sh\n[ "$1" = set ] || echo "@as []"\n' >"$work/stubs/gsettings"
 chmod +x "$work"/stubs/*
 

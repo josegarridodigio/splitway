@@ -46,7 +46,7 @@ sed -i "0,/^### Fixed$/s//### Fixed\n\n- The second thing./" CHANGELOG.md
 commit "fix"
 release 99.0.0 || fail "the second release"
 [ "$(scripts/version.sh v99.0.0)" = 99.0.0 ] || fail "the versions do not agree"
-grep -q 'name = "splitway"' Cargo.lock && grep -A1 'name = "splitway"' Cargo.lock | grep -q '"99.0.0"' || fail "Cargo.lock is out of date"
+grep -A1 'name = "splitway"' Cargo.lock | grep -q '"99.0.0"' || fail "Cargo.lock is out of date"
 grep -qF "[99.0.0]: https://example.com/splitway/compare/v$first...v99.0.0" CHANGELOG.md || fail "the link of the second release"
 [ -z "$(git status --porcelain)" ] || fail "something was left out of the commit"
 if scripts/version.sh v1.2.3 2>/dev/null; then fail "accepted the tag of another version"; fi
