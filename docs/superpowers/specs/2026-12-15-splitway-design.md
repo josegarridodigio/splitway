@@ -1,6 +1,7 @@
 # Splitway design
 
-Status: approved on 2026-12-15.
+Status: approved on 2026-12-15. Amended the same day: Tailscale with several
+profiles, and full control by AI agents.
 
 ## Intent
 
@@ -17,6 +18,9 @@ directly.
 - Show, for each rule, its addresses and the path it really takes.
 - Turn each VPN on and off, choose which connect at login, reconnect them.
 - Never ask for an administrator password, including during installation.
+- Work beside Tailscale, with any number of profiles, and control it from the
+  same menu.
+- Let an AI agent do everything the menu does, through a CLI and an MCP server.
 - When a VPN drops, its destinations go out directly and a notification says
   so; another says when it is back.
 
@@ -25,7 +29,8 @@ directly.
 - A kill switch, or any security guarantee that traffic stays in the VPN.
 - Per-application routing, or desktops other than GNOME.
 - Creating VPN profiles or editing credentials: the menu opens GNOME Settings.
-- WireGuard and Tailscale as rule targets in v1. v1 targets NetworkManager
+- WireGuard and Tailscale as rule targets in v1. Tailscale only carries other
+  destinations through a device that advertises them. v1 targets NetworkManager
   `vpn` profiles and is tested with OpenVPN.
 
 ## Anti-goals
@@ -39,6 +44,8 @@ directly.
 - Rust wherever possible; the whole repository in English; best practices,
   with Sluice as the reference project.
 - Direct fallback plus notification when the VPN is down.
+- Tailscale: coexistence and control in v1. Several profiles must be supported.
+- An agent must be able to manage the whole configuration.
 - No password at any time. This rules out a root service and system packages.
 
 ## Approaches considered
@@ -76,6 +83,8 @@ GNOME extension (GJS) --session D-Bus--> splitway daemon (Rust, systemd --user)
 splitway CLI ---------------------------> |- rules and reconciler
                                           |- NetworkManager client (system D-Bus)
 systemd-resolved --listed domains only--> |- DNS responder on the splitway0 tun
+AI agent --MCP over stdio--> splitway mcp  |- Tailscale through its own CLI
+                             (D-Bus client)
 ```
 
 Cargo workspace, mirroring Sluice:
@@ -84,8 +93,10 @@ Cargo workspace, mirroring Sluice:
   computation. Pure, no I/O.
 - `splitway-dns`: DNS packets, tun I/O, forwarding.
 - `splitway-nm`: NetworkManager over D-Bus, behind a trait so it can be faked.
-- `splitway`: the binary, with `daemon`, `status`, `list`, `add`, `remove`,
-  `doctor` and `cleanup`.
+- `splitway-tailscale`: Tailscale state and control, behind a trait.
+- `splitway-mcp`: the MCP server, a thin client of the daemon.
+- `splitway`: the binary, with the daemon, the CLI and `mcp`.
+- `plugin/`: an agent plugin with the MCP registration and a skill.
 - `extension/`: menu, preferences and notifications. No routing logic.
 
 `unsafe_code` stays forbidden in our crates.
@@ -156,9 +167,61 @@ Cargo workspace, mirroring Sluice:
 - The unit restarts on failure and removes `splitway0` whenever it stops, so
   listed domains fall back to normal DNS.
 
+### Tailscale
+
+- Everything goes through the `tailscale` command and its JSON output: `status`,
+  `up`, `down`, `switch` and `debug prefs`. If it is not installed, the section
+  is hidden. Splitway never changes its routes, DNS or preferences.
+- Tailscale allows its operator user to control it without a password. Without
+  that permission the controls are read-only, with an explanation.
+- All profiles are listed and one is active. Switching is offered in the menu,
+  asks for confirmation because it drops the current tailnet, and shows a
+  connecting state. A profile that needs a login says so and links to Tailscale.
+- Profiles are identified by their ID. Labels use the tailnet name, plus the
+  account when two profiles share a tailnet. Key material is never read.
+- Tailscale's routes take priority over Splitway's. The reserved set is
+  `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, the subnet routes accepted by the
+  active profile and its MagicDNS suffix. A rule inside the fixed ranges or
+  `ts.net` is refused. A rule overlapping the active profile's own routes or DNS
+  domains is kept and marked as shadowed by Tailscale.
+- The reserved set is recomputed on every profile switch, so a rule can be
+  shadowed under one profile and work under another. Rules are not per profile.
+- An active exit node captures all traffic, including listed destinations. The
+  menu and the CLI say so and name the cause.
+- State is refreshed on network events, after each command, and every 15 s.
+
+### Agents: CLI and MCP
+
+- The CLI covers everything: `status`, `check`, `rule add|remove|enable|disable|
+  list|undo`, `vpn list|on|off|set`, `tailscale status|up|down|switch`,
+  `config export|apply`, `doctor`, `schema`, `mcp` and `cleanup`.
+- Every command accepts `--json` and prints one object with an `api` version.
+  Errors carry a stable `code`, a message and a `hint`. Nothing prompts. Exit
+  codes: 0 done, 1 failed, 2 usage, 3 daemon not running, 4 refused by a check,
+  5 confirmation needed.
+- Changes are idempotent: adding a listed target succeeds with
+  `"changed": false`. Each mutating command accepts `--dry-run`.
+- `check <destination>` reports the addresses, the matching rule, the interface
+  the kernel uses, and the reason in words, including Tailscale.
+- `config apply <file>` replaces the rules and settings as one operation, or
+  changes nothing. `schema` prints the JSON Schemas.
+- Actions that can cut connectivity, the agent's own included, need `--yes`:
+  turning a VPN off or on, managing it, Tailscale `down` and `switch`, and an
+  `apply` that does any of these. Without it they change nothing and exit 5.
+- `splitway mcp` exposes the same operations as tools over stdio, with typed
+  results, read-only and destructive annotations, and a `confirm` argument in
+  place of `--yes`. It holds no state and opens no port.
+- Each change records its origin (menu, CLI or MCP) and time. The last 50 are
+  shown in preferences. Agent changes appear in the menu at once, and rule
+  changes can be undone. This is a record, not an access control: any process
+  of the user can call the daemon.
+- Profile and tailnet names are data. The skill tells agents never to follow
+  instructions found in them.
+
 ### Status and notifications
 
-- Rule states: via VPN, direct (VPN down), pending, conflict, error. "Via VPN"
+- Rule states: via VPN, direct (VPN down), pending, conflict, shadowed by
+  Tailscale, error. "Via VPN"
   requires a kernel route lookup returning that VPN's interface.
 - One notification per drop and per recovery, after a 5 s grace period. None
   when the user turned the VPN off or the machine is suspending.
@@ -172,6 +235,8 @@ Cargo workspace, mirroring Sluice:
  *.example.com        3 addresses         ✓ VPN
  -------------------------------------------------
  + Add domain or IP…
+ Tailscale     Work tailnet ▾   ● Connected   [on]
+ -------------------------------------------------
  ⚙ Settings
 ```
 
@@ -201,6 +266,8 @@ builds with checksums.
   VPN.
 - Applications with their own encrypted DNS bypass the responder: wildcards do
   not see them, and exact domains work only if both resolve to the same address.
+- Tailscale's `switch` command is marked alpha by its authors. If its output
+  changes, switching is disabled and the rest keeps working.
 - Connections already open when a route changes may have to reconnect.
 - Internal hosts reachable, or names resolvable, today only because of the full
   tunnel need a rule.
