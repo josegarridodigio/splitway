@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/menu.png" width="420" alt="The menu: a switch for the VPN, the destinations with the path each one takes, a field to add more, and Tailscale with its profile.">
+  <img src="docs/assets/menu.png" width="420" alt="The menu: a switch for the VPN, what goes through it, the destinations with the path each one takes, a field to add more, and Tailscale with its profile.">
 </p>
 
 Many company VPNs carry all your traffic, although only a few internal sites
@@ -41,16 +41,16 @@ sites, and the rest goes out through your own connection.
 
 GNOME 50, NetworkManager 1.42 or newer and systemd-resolved, as in Ubuntu 26.04.
 
+There is no release yet, so it is built from a checkout, with Rust and gettext:
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/josegarridodigio/splitway/main/scripts/install.sh | sh
+git clone https://github.com/josegarridodigio/splitway
+cd splitway
+scripts/install.sh --from-source
 ```
 
 Log out and in once. Nothing changes in your network until you open the menu and
-choose a VPN. From a checkout, with Rust and gettext:
-
-```sh
-scripts/install.sh --from-source
-```
+choose a VPN.
 
 Everything goes under your home directory. To remove it and give your VPNs their
 original settings back:
