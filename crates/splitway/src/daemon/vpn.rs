@@ -2,6 +2,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use ipnet::IpNet;
 use splitway_core::VpnConfig;
 use splitway_dns::Upstream;
 use splitway_nm::{Tunnel, VpnState};
@@ -39,6 +40,10 @@ pub(super) struct Vpn {
     pub(super) carrying: bool,
     pub(super) outage: Outage,
     pub(super) next_repair: Instant,
+    /// The routes of the server: what it has, except ours.
+    pub(super) pushed: Vec<IpNet>,
+    /// The kernel lost routes we had put in place, so all of them go in again.
+    pub(super) put_back: bool,
 }
 
 impl Vpn {
@@ -59,6 +64,8 @@ impl Vpn {
             carrying: false,
             outage: Outage::None,
             next_repair: now,
+            pushed: Vec::new(),
+            put_back: false,
         }
     }
 

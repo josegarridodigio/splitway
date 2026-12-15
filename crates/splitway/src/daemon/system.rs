@@ -74,8 +74,14 @@ impl Engine {
                             routes: BTreeSet::new(),
                         };
                     }
+                    let theirs = tunnel
+                        .routes
+                        .iter()
+                        .filter(|r| !applied.routes.contains(*r));
+                    vpn.pushed = theirs.copied().collect();
                 }
                 VpnState::Down => {
+                    vpn.pushed.clear();
                     self.state.applied.remove(&profile.id);
                 }
                 VpnState::Connecting | VpnState::NeedsAuth => {}
@@ -90,6 +96,14 @@ impl Engine {
             }
         }
         self.physical = physical;
+        if self
+            .domains
+            .as_ref()
+            .is_some_and(|domains| !domains.is_empty())
+            && !network.has_dns_tun().await?
+        {
+            self.domains = None;
+        }
         Ok(())
     }
 
@@ -134,7 +148,8 @@ impl Engine {
         local: &LocalNet,
     ) {
         let mut refused = BTreeSet::new();
-        for (id, vpn) in &self.vpns {
+        for (id, vpn) in &mut self.vpns {
+            let put_back = std::mem::take(&mut vpn.put_back);
             let Some(tunnel) = vpn.tunnel() else { continue };
             let Some(applied) = self.state.applied.get_mut(id) else {
                 continue;
@@ -154,8 +169,12 @@ impl Engine {
                 );
             }
             // These exist already and are not ours to remove later.
-            routes.retain(|route| !tunnel.pushed.contains(route));
-            let add: BTreeSet<_> = routes.difference(&applied.routes).copied().collect();
+            routes.retain(|route| !vpn.pushed.contains(route));
+            let add: BTreeSet<_> = if put_back {
+                routes.clone()
+            } else {
+                routes.difference(&applied.routes).copied().collect()
+            };
             let remove: BTreeSet<_> = applied.routes.difference(&routes).copied().collect();
             if add.is_empty() && remove.is_empty() {
                 continue;

@@ -78,7 +78,7 @@ fn tunnel(name: &str, generation: u32) -> Tunnel {
         interface: format!("tun-{name}"),
         dns: vec![IpAddr::from([198, 51, 100, number])],
         has_ipv6: false,
-        pushed: vec![],
+        routes: vec![],
     }
 }
 
@@ -229,13 +229,19 @@ impl Network for Fake {
     }
 
     async fn state(&self, vpn: &VpnId) -> Result<VpnState, NmError> {
-        Ok(self
-            .world()
+        let world = self.world();
+        let mut state = world
             .vpns
             .get(&vpn.0)
             .ok_or(NmError::UnknownVpn)?
             .state
-            .clone())
+            .clone();
+        if let VpnState::Up(tunnel) = &mut state {
+            // NetworkManager keeps one list for the VPN and its device, so our
+            // own routes come back mixed with those of the server.
+            tunnel.routes.extend(&world.routes[&tunnel.device]);
+        }
+        Ok(state)
     }
 
     async fn physical(&self) -> Result<Option<Physical>, NmError> {
@@ -311,6 +317,10 @@ impl Network for Fake {
     async fn remove_dns_tun(&self) -> Result<(), NmError> {
         self.world().domains.clear();
         Ok(())
+    }
+
+    async fn has_dns_tun(&self) -> Result<bool, NmError> {
+        Ok(!self.world().domains.is_empty())
     }
 
     async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError> {

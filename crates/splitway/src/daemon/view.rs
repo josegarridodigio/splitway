@@ -39,7 +39,7 @@ impl Engine {
             config: vpn.config,
             health: vpn.view(),
             interface: vpn.tunnel().map(|tunnel| tunnel.interface.clone()),
-            pushed: vpn.tunnel().map_or_default(|tunnel| tunnel.pushed.clone()),
+            pushed: vpn.pushed.clone(),
         });
         let snapshot = Snapshot {
             vpns: vpns.collect(),
@@ -66,9 +66,7 @@ impl Engine {
             };
             if vpn.next_repair <= now {
                 vpn.next_repair = now + REPAIR;
-                if let Some(applied) = self.state.applied.get_mut(id) {
-                    applied.routes.clear();
-                }
+                vpn.put_back = true;
                 self.sync_in(SETTLE);
             }
         }
@@ -123,7 +121,7 @@ impl Engine {
             Target::Net(range) => {
                 let applied = self.state.applied.get(&rule.vpn);
                 let routes = applied.into_iter().flat_map(|applied| &applied.routes);
-                let pushed = tunnel.pushed.iter();
+                let pushed = vpn.pushed.iter();
                 routes
                     .chain(pushed)
                     .find(|r| range.contains(*r))

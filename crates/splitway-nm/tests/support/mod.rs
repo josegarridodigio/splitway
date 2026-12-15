@@ -471,6 +471,8 @@ impl World {
                     Ok(reply().build(&path("ActiveConnection/2")).unwrap())
                 } else {
                     self.active(9, "dns-tun", "tun", false, "Devices/9", "IP4Config/9");
+                    // It says "activating" for seconds, although the device is there.
+                    self.set("ActiveConnection/9", "State", value(1u32));
                     self.paths(
                         "",
                         "ActiveConnections",

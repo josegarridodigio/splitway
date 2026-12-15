@@ -963,3 +963,60 @@ async fn cleanup_restores_everything_and_is_idempotent() {
         splitway_nm::SavedProfile::SPLIT
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn routes_are_applied_once_and_then_left_alone() {
+    let rig = Rig::start(&[("build.example.com", "office"), ("203.0.113.7", "office")]).await;
+    rig.learn(0, [203, 0, 113, 20]).await;
+    let changes = rig.fake.world().count("routes tun-office");
+    for _ in 0..20 {
+        rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+        rig.settle().await;
+        assert_eq!(rig.routes(), [DNS, "203.0.113.7/32", "203.0.113.20/32"]);
+    }
+    assert_eq!(rig.fake.world().count("routes tun-office"), changes);
+    // Ours are not shown as the server's.
+    assert_eq!(
+        rig.snapshot()
+            .vpns
+            .iter()
+            .find(|v| v.id == office())
+            .unwrap()
+            .pushed,
+        []
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn routes_of_the_server_are_never_touched() {
+    let rig = Rig::start(&[]).await;
+    rig.fake.world().routes.values_mut().for_each(|routes| {
+        routes.insert("203.0.113.0/25".parse().unwrap());
+    });
+    rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+    rig.settle().await;
+    let added = rig.add("203.0.113.0/25").await;
+    rig.settle().await;
+    assert_eq!(rig.state(0), RuleState::ViaVpn);
+    rig.send(Command::RemoveRule(added.rule.unwrap())).await;
+    rig.settle().await;
+    assert_eq!(rig.routes(), [DNS, "203.0.113.0/25"]);
+    let pushed = rig
+        .snapshot()
+        .vpns
+        .iter()
+        .find(|v| v.id == office())
+        .unwrap()
+        .pushed
+        .clone();
+    assert_eq!(pushed, ["203.0.113.0/25".parse().unwrap()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dns_device_that_vanishes_is_made_again() {
+    let rig = Rig::start(&[("build.example.com", "office")]).await;
+    rig.fake.world().domains.clear();
+    rig.fake.world().network_is(Some(physical([192, 0, 2, 53])));
+    rig.settle().await;
+    assert_eq!(rig.fake.world().domains.len(), 1);
+}

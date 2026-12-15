@@ -406,7 +406,9 @@ impl Engine {
             NmEvent::Restarted => {
                 info!("NetworkManager started again");
                 self.domains = None;
-                self.state.applied.clear();
+                for vpn in self.vpns.values_mut() {
+                    vpn.put_back = true;
+                }
             }
         }
         self.tailscale.poll_soon();

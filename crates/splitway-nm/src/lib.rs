@@ -44,8 +44,9 @@ pub struct Tunnel {
     pub interface: String,
     pub dns: Vec<IpAddr>,
     pub has_ipv6: bool,
-    /// Routes the server asked for, without the default one.
-    pub pushed: Vec<IpNet>,
+    /// Every route it has now, without the default one. Those we added are
+    /// among them: NetworkManager does not tell them from the server's.
+    pub routes: Vec<IpNet>,
 }
 
 /// The connection that carries unlisted traffic.
@@ -108,7 +109,7 @@ pub enum NmError {
     UnknownVpn,
     #[error("the connection kept changing while it was being updated")]
     Contended,
-    #[error("the connection did not become active in time")]
+    #[error("NetworkManager did not answer in time")]
     Timeout,
     #[error("D-Bus: {0}")]
     Bus(zbus::Error),
@@ -140,6 +141,10 @@ pub trait Network: Send + Sync {
     /// Sends the queries for these domains to the DNS tun, creating it if needed.
     async fn ensure_dns_tun(&self, domains: &BTreeSet<DomainName>) -> Result<(), NmError>;
     async fn remove_dns_tun(&self) -> Result<(), NmError>;
+
+    /// Whether the DNS tun is there. It can go away without us: the user may
+    /// delete it, and its activation may fail later.
+    async fn has_dns_tun(&self) -> Result<bool, NmError>;
 
     /// Events from the moment this returns.
     async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError>;

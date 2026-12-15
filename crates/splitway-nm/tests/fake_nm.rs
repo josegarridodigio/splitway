@@ -92,7 +92,7 @@ async fn states_follow_networkmanager() {
         interface: "tun0".into(),
         dns: vec!["198.51.100.129".parse().unwrap()],
         has_ipv6: false,
-        pushed: vec!["203.0.113.128/25".parse().unwrap()],
+        routes: vec!["203.0.113.128/25".parse().unwrap()],
     };
     assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Up(expected));
     // The device shows up a moment after the VPN says it is connected.
@@ -413,4 +413,16 @@ async fn secrets_are_never_requested() {
     nm.disconnect(&office()).await.unwrap();
     nm.restore(&office(), &saved).await.unwrap();
     assert_eq!(fake.world().violations, [""; 0]);
+}
+
+#[tokio::test]
+async fn the_dns_tun_is_not_waited_for() {
+    let (fake, nm) = Fake::start().await;
+    assert!(!nm.has_dns_tun().await.unwrap());
+    let start = std::time::Instant::now();
+    nm.ensure_dns_tun(&domains(&["example.com"])).await.unwrap();
+    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(nm.has_dns_tun().await.unwrap());
+    fake.world().paths("", "Devices", &["Devices/1"]);
+    assert!(!nm.has_dns_tun().await.unwrap());
 }

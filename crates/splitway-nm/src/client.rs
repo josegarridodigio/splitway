@@ -3,7 +3,6 @@
 use std::{
     collections::{BTreeSet, HashMap},
     net::IpAddr,
-    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -13,7 +12,6 @@ use futures_util::{
 };
 use ipnet::IpNet;
 use splitway_core::{DomainName, LocalNet, VpnId};
-use tokio::time::{sleep, timeout};
 use tracing::debug;
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedObjectPath, Variant, message};
 
@@ -36,7 +34,6 @@ const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
 const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 
 const REAPPLY_ATTEMPTS: u32 = 3;
-const ACTIVATION_TIMEOUT: Duration = Duration::from_secs(10);
 /// How many tunnels inside tunnels are followed to find the physical connection.
 const MAX_NESTING: u32 = 4;
 /// Tun, WireGuard and loopback devices have no local network behind them.
@@ -176,7 +173,7 @@ impl NetworkManager {
             };
             let peers: BTreeSet<IpAddr> =
                 vpn.addresses.iter().filter_map(|a| ip(a, "peer")).collect();
-            let pushed = vpn
+            let routes = vpn
                 .routes
                 .iter()
                 .filter_map(|r| entry_net(r, "dest"))
@@ -189,7 +186,7 @@ impl NetworkManager {
             return Ok(Some(Tunnel {
                 device: device.to_string(),
                 interface,
-                pushed: pushed.collect(),
+                routes: routes.collect(),
                 dns: vpn.dns,
                 has_ipv6: own.iter().any(|ip| ip.is_ipv6() && !is_link_scope(*ip)),
             }));
@@ -250,19 +247,6 @@ impl NetworkManager {
         self.bus
             .call(ROOT, NM, "ActivateConnection", &(profile, &any, &any))
             .await
-    }
-
-    async fn until_active(&self, active: &str) -> Result<(), NmError> {
-        const ACTIVATED: u32 = 2;
-        let wait = async {
-            while self.bus.get::<u32>(active, ACTIVE, "State").await? != Some(ACTIVATED) {
-                sleep(Duration::from_millis(50)).await;
-            }
-            Ok(())
-        };
-        timeout(ACTIVATION_TIMEOUT, wait)
-            .await
-            .map_err(|_| NmError::Timeout)?
     }
 
     async fn set_profile(&self, vpn: &VpnId, to: SavedProfile) -> Result<SavedProfile, NmError> {
@@ -437,8 +421,8 @@ impl Network for NetworkManager {
             .bus
             .call(SETTINGS, SETTINGS_IFACE, "AddConnectionUnsaved", &settings)
             .await?;
-        let active = self.activate(&profile).await?;
-        self.until_active(active.as_str()).await
+        // Not waited for: it stays "activating" for seconds after it works.
+        self.activate(&profile).await.map(drop)
     }
 
     async fn remove_dns_tun(&self) -> Result<(), NmError> {
@@ -449,6 +433,10 @@ impl Network for NetworkManager {
                 .await?;
         }
         Ok(())
+    }
+
+    async fn has_dns_tun(&self) -> Result<bool, NmError> {
+        Ok(self.dns_tun_device().await?.is_some())
     }
 
     async fn events(&self) -> Result<BoxStream<'static, NmEvent>, NmError> {

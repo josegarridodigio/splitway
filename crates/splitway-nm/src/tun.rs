@@ -55,6 +55,9 @@ pub(crate) fn settings(domains: &BTreeSet<DomainName>) -> Result<Settings, zbus:
                 ("dns-search", search(domains).into()),
                 ("dns-priority", DNS_PRIORITY.into()),
                 ("never-default", true.into()),
+                // Nobody else is on this link, so there is nobody to ask whether the
+                // address is taken. The question alone can keep it from being ready.
+                ("dad-timeout", 0i32.into()),
             ])?,
         ),
         ("ipv6".to_owned(), section([("method", "disabled".into())])?),
