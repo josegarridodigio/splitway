@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- New releases are announced through Shipcast (`.github/launch.yml`), with every
+  piece waiting for approval.
+
 ### Changed
 
 ### Fixed
