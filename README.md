@@ -46,7 +46,7 @@ curl -fsSL https://github.com/josegarridodigio/splitway/releases/latest/download
 ```
 
 Log out and in once. Nothing changes in your network until you open the menu and
-choose a VPN. The same command updates it. `SPLITWAY_VERSION=v0.1.0` before `sh`
+choose a VPN. The same command updates it. `SPLITWAY_VERSION=vX.Y.Z` before `sh`
 chooses a version, and `gh attestation verify FILE -R josegarridodigio/splitway`
 proves that a file of a release was built here.
 
