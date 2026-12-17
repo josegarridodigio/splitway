@@ -97,7 +97,7 @@ main() {
     supported="$(sed -n 's/.*"shell-version": *\[\(.*\)\].*/\1/p' "$package/extension/metadata.json" | tr -d '" ')"
     case ",$supported," in
     *",$shell,"*) ;;
-    *) [ -z "$shell" ] || die "this release is for GNOME $supported, and you have GNOME $shell" ;;
+    *) [ -z "$shell" ] || die "this release is for GNOME $(echo "$supported" | sed 's/,/ or /g'), and you have GNOME $shell" ;;
     esac
     before=""
     [ ! -x "$bin/splitway" ] || before="$("$bin/splitway" --version 2>/dev/null || true)"

@@ -20,6 +20,7 @@ Read this before any task. The binding requirements are in
   ([[splitway/changes/menu-test-in-ci.md]]).
 - [x] 0.1.1 released: the connection hang and what its tests uncovered
   ([[splitway/changes/0.1.1.md]]).
+- [x] GNOME 49 accepted, tried by hand ([[splitway/changes/gnome-49.md]]).
 
 ## Next
 
