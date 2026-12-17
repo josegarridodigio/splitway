@@ -317,5 +317,5 @@ builds with checksums.
 ## Left to the builder
 
 Crate choices, the D-Bus interface's exact shape, file layout, icon drawing and
-the order of work, starting with the untested items above. Only GNOME 50 is
-declared supported until others are tested.
+the order of work, starting with the untested items above. GNOME 49 and 50 are
+declared supported, and the automatic menu test runs on both.

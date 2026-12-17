@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/josegarridodigio/splitway/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/josegarridodigio/splitway/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="GNOME 50" src="https://img.shields.io/badge/GNOME-50-blue.svg">
+  <img alt="GNOME 49 and 50" src="https://img.shields.io/badge/GNOME-49%20%7C%2050-blue.svg">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange.svg">
 </p>
 
@@ -39,7 +39,8 @@ sites, and the rest goes out through your own connection.
 
 ## Install
 
-GNOME 50, NetworkManager 1.42 or newer and systemd-resolved, as in Ubuntu 26.04.
+GNOME 49 or 50, NetworkManager 1.42 or newer and systemd-resolved, as in Ubuntu 26.04
+or Fedora 43.
 
 ```sh
 curl -fsSL https://github.com/josegarridodigio/splitway/releases/latest/download/install.sh | sh

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- GNOME 49: the menu and the preferences work there, so the extension and the
+  installer accept it.
+
 ### Changed
 
 - A VPN that runs over PPP (L2TP, PPTP, SSTP, Fortinet SSL) can no longer be
