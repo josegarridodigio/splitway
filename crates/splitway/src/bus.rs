@@ -394,6 +394,7 @@ pub fn status(snapshot: &Snapshot) -> Status {
         id: vpn.id.0.clone(),
         name: vpn.name.clone(),
         managed: vpn.config.managed,
+        supported: vpn.supported,
         connect_at_login: vpn.config.connect_at_login,
         reconnect: vpn.config.reconnect,
         traffic: traffic(vpn.config.traffic),

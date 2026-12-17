@@ -98,7 +98,7 @@ impl Engine {
                     vpn.leaving = false;
                     self.state.applied.remove(&profile.id);
                 }
-                VpnState::Connecting | VpnState::NeedsAuth => {}
+                VpnState::Connecting | VpnState::NeedsAuth | VpnState::Activated => {}
             }
             vpn.state = state;
         }

@@ -63,6 +63,7 @@ pub(super) fn vpns_text(status: &Status) -> String {
     }
     let rows = status.vpns.iter().map(|vpn| {
         let managed = match (vpn.managed, vpn.traffic) {
+            (false, _) if !vpn.supported => "cannot be managed",
             (false, _) => "not managed",
             (true, Traffic::Chosen) => "chosen sites",
             (true, Traffic::All) if vpn.carries_all => "all traffic",

@@ -90,9 +90,7 @@ impl ErrorCode {
             Self::UnknownProfile => "List the profiles with `splitway tailscale status`.",
             Self::NothingToUndo => "Only the last removed rule can be brought back.",
             Self::NotManaged => "Manage it first with `splitway vpn set NAME --managed on`.",
-            Self::Unsupported => {
-                "Use an OpenVPN or OpenConnect profile for the same server, if it offers one."
-            }
+            Self::Unsupported => "Use an OpenVPN profile for the same server, if it offers one.",
             Self::NotAllowed => {
                 "An administrator can allow it once with `sudo tailscale set --operator=$USER`."
             }

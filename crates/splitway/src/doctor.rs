@@ -3,9 +3,9 @@
 //! The report is meant to be pasted in public, so it never holds names,
 //! addresses, domains or paths of the user.
 
-use std::{env, fs::OpenOptions, path::Path, process::Stdio, time::Duration};
+use std::{env, fmt::Write, fs::OpenOptions, path::Path, process::Stdio, time::Duration};
 
-use splitway_api::{API, Client, DoctorCheck, DoctorReport, Permissions};
+use splitway_api::{API, Client, DoctorCheck, DoctorReport, Permissions, RuleState, Status};
 use splitway_core::Config;
 use splitway_nm::{Network, NetworkManager};
 use splitway_tailscale::{Tailscale, TailscaleCli, TsError};
@@ -196,32 +196,27 @@ async fn daemon() -> DoctorCheck {
         Err(error) => Err(error),
     };
     match status {
-        Ok(status) => {
-            let broken = status
-                .rules
-                .iter()
-                .filter(|r| r.state == splitway_api::RuleState::Error);
-            let broken = broken.count();
-            // Managed before this was refused: its default route is gone and no
-            // route can be added. Only the count is told, never the name.
-            let over_ppp = status
-                .vpns
-                .iter()
-                .filter(|vpn| vpn.managed && vpn.health == splitway_api::VpnHealth::Unsupported)
-                .count();
-            let advice = if over_ppp > 0 {
-                format!(
-                    ", {over_ppp} managed VPNs over PPP: stop managing them with \
-                     `splitway vpn set NAME --managed off`"
-                )
-            } else {
-                String::new()
-            };
-            let detail = format!("it answers, {broken} rules in error{advice}");
-            check("daemon", broken == 0 && over_ppp == 0, detail)
-        }
+        Ok(status) => answering(&status),
         Err(_) => check("daemon", false, "it does not answer"),
     }
+}
+
+fn answering(status: &Status) -> DoctorCheck {
+    let broken = status.rules.iter().filter(|r| r.state == RuleState::Error);
+    let broken = broken.count();
+    // The daemon stops managing these when it starts, unless it was not
+    // allowed to. Only how many is told, never their names.
+    let over_ppp = status.vpns.iter().filter(|v| v.managed && !v.supported);
+    let over_ppp = over_ppp.count();
+    let mut detail = format!("it answers, {broken} rules in error");
+    if over_ppp > 0 {
+        let _ = write!(
+            detail,
+            ", {over_ppp} managed VPNs over PPP: stop managing them with \
+             `splitway vpn set NAME --managed off`"
+        );
+    }
+    check("daemon", broken == 0 && over_ppp == 0, detail)
 }
 
 async fn extension() -> DoctorCheck {
@@ -264,4 +259,41 @@ async fn tailscale() -> DoctorCheck {
 
 fn word<'a>(text: &'a str, otherwise: &'a str) -> &'a str {
     if text.is_empty() { otherwise } else { text }
+}
+
+#[cfg(test)]
+mod tests {
+    use splitway_api::{Traffic, Vpn, VpnHealth};
+
+    use super::*;
+
+    #[test]
+    fn a_managed_vpn_over_ppp_is_a_problem_even_when_it_is_off() {
+        let status = |managed, supported| Status {
+            api: API,
+            rules: vec![],
+            vpns: vec![Vpn {
+                id: "office".into(),
+                name: "Office".into(),
+                managed,
+                supported,
+                connect_at_login: false,
+                reconnect: false,
+                traffic: Traffic::Chosen,
+                carries_all: false,
+                health: VpnHealth::Off,
+                interface: None,
+                pushed: vec![],
+            }],
+            tailscale: None,
+            direct_interface: None,
+            notifications: true,
+            can_undo: false,
+        };
+        assert!(answering(&status(true, true)).ok);
+        assert!(answering(&status(false, false)).ok);
+        let problem = answering(&status(true, false));
+        assert!(!problem.ok && problem.detail.contains("--managed off"));
+        assert!(!problem.detail.contains("Office"));
+    }
 }

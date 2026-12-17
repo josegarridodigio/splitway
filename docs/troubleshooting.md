@@ -58,8 +58,12 @@ or an exit node carries everything. Another profile may not.
 
 It runs over PPP: L2TP, PPTP, SSTP or Fortinet SSL. NetworkManager never makes
 its device ready for new routes, so Splitway cannot choose what goes through it
-and leaves it as it is. Many servers offer OpenVPN or OpenConnect as well: ask
-for a profile of that kind.
+and leaves it as it is. Many servers offer OpenVPN as well: ask for a profile of
+that kind.
+
+An earlier version of Splitway could manage it, and broke it. The next one gives
+it its original settings back when it starts. If `splitway doctor` still counts
+it, NetworkManager refused: `splitway vpn set NAME --managed off` tries again.
 
 ## An OpenVPN server fails to "negotiate cipher"
 

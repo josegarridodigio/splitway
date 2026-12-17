@@ -121,7 +121,7 @@ async fn states_follow_networkmanager() {
     assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Up(expected));
     // The device shows up a moment after the VPN says it is connected.
     fake.world().paths("", "Devices", &["Devices/1"]);
-    assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Connecting);
+    assert_eq!(nm.state(&office()).await.unwrap(), VpnState::Activated);
 }
 
 #[tokio::test]

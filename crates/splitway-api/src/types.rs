@@ -138,6 +138,9 @@ pub struct Vpn {
     pub name: String,
     /// Whether Splitway decides what goes through it. Otherwise it is left alone.
     pub managed: bool,
+    /// Whether Splitway can manage it. Not if it runs over PPP, as L2TP does.
+    #[serde(default = "supported")]
+    pub supported: bool,
     pub connect_at_login: bool,
     pub reconnect: bool,
     /// What should go through it.
@@ -148,6 +151,11 @@ pub struct Vpn {
     pub interface: Option<String>,
     /// Ranges the server routes through it without any rule.
     pub pushed: Vec<String>,
+}
+
+/// A daemon from before this was told could manage any VPN.
+fn supported() -> bool {
+    true
 }
 
 /// What goes through a managed VPN.
@@ -173,8 +181,8 @@ pub enum VpnHealth {
     /// Connected, but nothing comes back through it.
     Unresponsive,
     AuthFailed,
-    /// On, but over PPP (L2TP, PPTP, SSTP, Fortinet SSL): its routes cannot be
-    /// changed, so Splitway cannot manage it.
+    /// Connected, but over PPP (L2TP, PPTP, SSTP, Fortinet SSL): its routes
+    /// cannot be changed, so Splitway cannot manage it.
     Unsupported,
 }
 
@@ -309,6 +317,8 @@ pub enum Origin {
     Mcp,
     /// The desktop's own network menu.
     System,
+    /// Splitway itself.
+    Daemon,
     /// Another program on the session bus.
     // Also what a newer version may have written.
     #[default]

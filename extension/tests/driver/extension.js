@@ -327,12 +327,12 @@ export default class Driver extends Extension {
         const client = indicator._client;
         await until('the state', () => client.status);
         const offers = indicator._offers._getMenuItems();
-        check('an offer for each VPN', offers.length === 2);
+        check('an offer for the VPN that can be managed', offers.length === 1 && offers[0].label.text.includes('OFFICE'));
         check('no row to add yet', !indicator._adder.section.actor.visible);
         const silent = () => !JSON.stringify([...texts(indicator.menu.box)]).includes('Tailscale');
         check('nothing about Tailscale without it', silent());
         await this._shot('fresh');
-        offers[1].activate(Clutter.get_current_event());
+        offers[0].activate(Clutter.get_current_event());
         await until('the question', () => indicator._dialog);
         await this._shot('fresh-question');
         this._key(Clutter.KEY_Return);

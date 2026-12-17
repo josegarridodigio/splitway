@@ -10,13 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A VPN that runs over PPP (L2TP, PPTP, SSTP, Fortinet SSL) can no longer be
   managed: Splitway refuses with the new error `Unsupported`, and shows it as
-  *unsupported* while it is on. `splitway doctor` reports one managed by an
-  earlier version.
+  *unsupported* while it is on. The menu does not offer it, and the preferences
+  say why. `status` tells it with `supported`.
 
 ### Fixed
 
 - Managing a VPN over PPP took its default route away and added no route, so
-  its destinations stopped working and it looked "connecting" for ever.
+  its destinations stopped working and it looked "connecting" for ever. One
+  managed by an earlier version gets its original settings back when the new one
+  starts, and reconnects if it is on.
 
 ## [0.1.2] - 2026-12-15
 

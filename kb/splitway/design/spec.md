@@ -40,7 +40,8 @@ directly.
   `vpn` profiles and is tested with OpenVPN.
 - VPNs over PPP (L2TP, PPTP, SSTP, Fortinet SSL). NetworkManager never activates
   their device, so `Device.Reapply` refuses it. Managing one is refused with
-  `Unsupported`, and one that is on shows as *unsupported*.
+  `Unsupported`, one that is on shows as *unsupported*, and no interface offers
+  it. One managed by an earlier version is given back its settings at start.
 
 ## Anti-goals
 

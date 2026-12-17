@@ -20,7 +20,9 @@ Observed with 1.54 on Ubuntu 26.04. Each cost a bug or a spike.
   "disconnected", with an empty `IpInterface` and no applied connection, although the VPN
   is activated (`VpnState` 5) and the device holds its address. `Device.Reapply` and
   `GetAppliedConnection` fail with "Device is not activated". Seen with 1.54 on Fedora 43
-  and L2TP; OpenConnect's `vpn0` is "connected (externally)" and can be reapplied.
+  and L2TP only: the others are taken to be the same because they run over pppd too.
+  OpenConnect's `vpn0` is "connected (externally)" and can be reapplied. Not known: VPNs
+  with no device of their own for another reason, such as IPsec.
 - A tun created for DNS says "activating" for seconds after it works, and takes some
   milliseconds to be in the list of devices.
 - Disconnecting from any desktop menu gives reason 2, "user disconnected".

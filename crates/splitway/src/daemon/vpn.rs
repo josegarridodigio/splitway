@@ -102,9 +102,8 @@ impl Vpn {
             VpnState::Down if self.connect_once => VpnHealth::Connecting,
             VpnState::Down => VpnHealth::Off,
             _ if self.leaving => VpnHealth::Disconnecting,
-            // NetworkManager never says it is up in a way we can use.
-            _ if !self.routable => VpnHealth::Unsupported,
-            VpnState::Connecting => VpnHealth::Connecting,
+            VpnState::Activated | VpnState::Up(_) if !self.routable => VpnHealth::Unsupported,
+            VpnState::Connecting | VpnState::Activated => VpnHealth::Connecting,
             VpnState::NeedsAuth => VpnHealth::NeedsAuth,
             VpnState::Up(_) if self.health.is_responsive() => VpnHealth::Healthy,
             VpnState::Up(_) => VpnHealth::Unresponsive,

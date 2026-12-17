@@ -241,7 +241,7 @@ msgstr "No hay nada que recuperar"
 msgid "Splitway does not manage that VPN"
 msgstr "Splitway no gestiona esa VPN"
 
-#: lib/format.js
+#: lib/format.js lib/prefs/vpns.js
 msgid "Splitway cannot choose the routes of a VPN over PPP, such as L2TP"
 msgstr "Splitway no puede elegir las rutas de una VPN sobre PPP, como L2TP"
 
@@ -312,6 +312,11 @@ msgstr "Desconectada %s"
 #, javascript-format
 msgid "Changed the settings of %s"
 msgstr "Cambiados los ajustes de %s"
+
+#: lib/format.js
+#, javascript-format
+msgid "Stopped managing %s, which runs over PPP"
+msgstr "Ya no se gestiona %s: va sobre PPP"
 
 #: lib/format.js
 #, javascript-format
@@ -448,6 +453,10 @@ msgstr "Tráfico por %s: %s"
 #: lib/menu.js
 msgid "Add a VPN in GNOME Settings to begin"
 msgstr "Añade una VPN en la Configuración de GNOME para empezar"
+
+#: lib/menu.js
+msgid "Your VPNs run over PPP and cannot be managed"
+msgstr "Tus VPN van sobre PPP y no se pueden gestionar"
 
 #: lib/menu.js
 #, javascript-format
@@ -628,10 +637,6 @@ msgid "Manage with Splitway"
 msgstr "Gestionar con Splitway"
 
 #: lib/prefs/vpns.js
-msgid "Otherwise Splitway leaves this VPN alone"
-msgstr "Si no, Splitway no toca esta VPN"
-
-#: lib/prefs/vpns.js
 msgid "Traffic"
 msgstr "Tráfico"
 
@@ -650,6 +655,10 @@ msgstr "Reconectar si se cae"
 #: lib/prefs/vpns.js
 msgid "Also routed by this VPN"
 msgstr "También va por esta VPN"
+
+#: lib/prefs/vpns.js
+msgid "Otherwise Splitway leaves this VPN alone"
+msgstr "Si no, Splitway no toca esta VPN"
 
 #: lib/prefs/vpns.js
 #, javascript-format

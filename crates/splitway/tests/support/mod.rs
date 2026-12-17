@@ -40,8 +40,7 @@ pub struct Vpn {
     pub on_connect: OnConnect,
     /// Whether its DNS server answers.
     pub alive: bool,
-    /// False for a VPN over PPP: NetworkManager never activates its device, so
-    /// it never looks up from here.
+    /// False for a VPN over PPP: it connects, but never has a tunnel to use.
     pub routable: bool,
     generation: u32,
     /// Counts its connections. One can negotiate again and still be the same.
@@ -121,14 +120,17 @@ impl World {
             vpn.connection += 1;
         }
         if !vpn.routable {
-            // Up for NetworkManager, but with no device whose routes can change.
-            vpn.state = VpnState::Connecting;
-            self.emit(NmEvent::VpnChanged(VpnId(name.into())));
+            self.is(name, VpnState::Activated);
             return;
         }
         let tunnel = tunnel(name, vpn.generation);
         self.routes.insert(tunnel.device.clone(), BTreeSet::new());
         vpn.state = VpnState::Up(tunnel);
+        self.emit(NmEvent::VpnChanged(VpnId(name.into())));
+    }
+
+    pub fn is(&mut self, name: &str, state: VpnState) {
+        self.vpns.get_mut(name).unwrap().state = state;
         self.emit(NmEvent::VpnChanged(VpnId(name.into())));
     }
 

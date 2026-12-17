@@ -162,6 +162,8 @@ pub struct VpnView {
     pub name: String,
     #[serde(flatten)]
     pub config: VpnConfig,
+    /// Whether it can be managed. Not over PPP.
+    pub supported: bool,
     pub health: VpnHealth,
     /// The kernel confirmed that all traffic goes through it.
     pub carries_all: bool,

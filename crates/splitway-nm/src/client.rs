@@ -43,6 +43,7 @@ const MAX_NESTING: u32 = 4;
 const VIRTUAL_DEVICES: [u32; 3] = [16, 29, 32];
 /// VPN plugins whose tunnel is a PPP link. NetworkManager leaves that device
 /// disconnected, with no interface of its own, so its routes cannot be changed.
+/// Seen with L2TP; the others are here because they run over pppd too.
 const PPP_SERVICES: [&str; 4] = [
     "org.freedesktop.NetworkManager.l2tp",
     "org.freedesktop.NetworkManager.pptp",
@@ -325,7 +326,7 @@ impl Network for NetworkManager {
             Some(5) => self
                 .tunnel(path)
                 .await?
-                .map_or(VpnState::Connecting, VpnState::Up),
+                .map_or(VpnState::Activated, VpnState::Up),
             Some(_) => VpnState::Connecting,
         };
         Ok((state, Some(ConnectionId(path.to_owned()))))

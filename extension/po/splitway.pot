@@ -242,7 +242,7 @@ msgstr ""
 msgid "Splitway does not manage that VPN"
 msgstr ""
 
-#: lib/format.js
+#: lib/format.js lib/prefs/vpns.js
 msgid "Splitway cannot choose the routes of a VPN over PPP, such as L2TP"
 msgstr ""
 
@@ -312,6 +312,11 @@ msgstr ""
 #: lib/format.js
 #, javascript-format
 msgid "Changed the settings of %s"
+msgstr ""
+
+#: lib/format.js
+#, javascript-format
+msgid "Stopped managing %s, which runs over PPP"
 msgstr ""
 
 #: lib/format.js
@@ -446,6 +451,10 @@ msgstr ""
 
 #: lib/menu.js
 msgid "Add a VPN in GNOME Settings to begin"
+msgstr ""
+
+#: lib/menu.js
+msgid "Your VPNs run over PPP and cannot be managed"
 msgstr ""
 
 #: lib/menu.js
@@ -621,10 +630,6 @@ msgid "Manage with Splitway"
 msgstr ""
 
 #: lib/prefs/vpns.js
-msgid "Otherwise Splitway leaves this VPN alone"
-msgstr ""
-
-#: lib/prefs/vpns.js
 msgid "Traffic"
 msgstr ""
 
@@ -642,6 +647,10 @@ msgstr ""
 
 #: lib/prefs/vpns.js
 msgid "Also routed by this VPN"
+msgstr ""
+
+#: lib/prefs/vpns.js
+msgid "Otherwise Splitway leaves this VPN alone"
 msgstr ""
 
 #: lib/prefs/vpns.js

@@ -128,7 +128,7 @@ test('every error has its own text', () => {
 
 test('every change of the history is explained', () => {
     const actions = ['rule-add', 'rule-remove', 'rule-undo', 'rule-enable', 'rule-disable', 'vpn-on', 'vpn-off',
-        'vpn-set', 'traffic-all', 'traffic-chosen', 'notifications-on', 'notifications-off', 'config-apply', 'tailscale-on', 'tailscale-off',
+        'vpn-set', 'vpn-release', 'traffic-all', 'traffic-chosen', 'notifications-on', 'notifications-off', 'config-apply', 'tailscale-on', 'tailscale-off',
         'tailscale-switch'];
     const titles = actions.map(action => Format.activityText({action, detail: '$& X', origin: 'mcp'}, t).title);
     equal(new Set(titles).size, actions.length);

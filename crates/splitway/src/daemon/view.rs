@@ -39,6 +39,7 @@ impl Engine {
             id: id.clone(),
             name: vpn.name.clone(),
             config: vpn.config,
+            supported: vpn.routable,
             health: vpn.view(),
             carries_all: vpn.takes_all() && self.carries_all(vpn),
             interface: vpn.tunnel().map(|tunnel| tunnel.interface.clone()),

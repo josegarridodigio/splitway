@@ -189,6 +189,7 @@ export function activityText(change, t) {
         'vpn-on': [fill(_('Connected %s')), 'network-vpn-symbolic'],
         'vpn-off': [fill(_('Disconnected %s')), 'network-vpn-disconnected-symbolic'],
         'vpn-set': [fill(_('Changed the settings of %s')), 'preferences-system-symbolic'],
+        'vpn-release': [fill(_('Stopped managing %s, which runs over PPP')), 'preferences-system-symbolic'],
         'traffic-all': [fill(_('All traffic through %s')), 'network-workgroup-symbolic'],
         'traffic-chosen': [fill(_('Only the chosen destinations through %s')), 'view-list-symbolic'],
         'notifications-on': [_('Turned on notifications'), 'preferences-system-symbolic'],
@@ -203,6 +204,7 @@ export function activityText(change, t) {
         cli: _('Command line'),
         mcp: _('AI agent'),
         system: _('The network menu'),
+        daemon: 'Splitway',
     }[change.origin] ?? _('Another program');
     return {title, icon, origin};
 }

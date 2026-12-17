@@ -38,6 +38,9 @@ pub enum VpnState {
     Connecting,
     /// The desktop is asking the user for credentials.
     NeedsAuth,
+    /// Connected, but with no device whose routes can be changed: it is about
+    /// to appear, or never will because the VPN runs over PPP.
+    Activated,
     Up(Tunnel),
 }
 
