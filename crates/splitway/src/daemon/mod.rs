@@ -99,6 +99,8 @@ pub enum CommandError {
     UnknownVpn,
     #[error("Splitway does not manage this VPN")]
     NotManaged,
+    #[error("{0} runs over PPP, and Splitway cannot change the routes of such a VPN")]
+    Unsupported(String),
     #[error("there is no such rule")]
     UnknownRule,
     #[error("there is no removed rule to bring back")]
@@ -150,6 +152,8 @@ pub enum VpnHealth {
     /// Connected, but nothing comes back through it.
     Unresponsive,
     AuthFailed,
+    /// On, but over PPP: its routes cannot be changed.
+    Unsupported,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

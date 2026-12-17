@@ -68,10 +68,33 @@ async fn lists_only_vpn_profiles() {
     assert_eq!(
         profiles
             .iter()
-            .map(|p| (p.name.as_str(), &p.id))
+            .map(|p| (p.name.as_str(), &p.id, p.routable))
             .collect::<Vec<_>>(),
-        [("Office", &office())]
+        [("Office", &office(), true)]
     );
+}
+
+#[tokio::test]
+async fn a_vpn_over_ppp_is_not_routable() {
+    let (fake, nm) = Fake::start().await;
+    for (service, routable) in [
+        ("org.freedesktop.NetworkManager.l2tp", false),
+        ("org.freedesktop.NetworkManager.pptp", false),
+        ("org.freedesktop.NetworkManager.sstp", false),
+        ("org.freedesktop.NetworkManager.fortisslvpn", false),
+        ("org.freedesktop.NetworkManager.openconnect", true),
+        ("org.freedesktop.NetworkManager.openvpn", true),
+    ] {
+        let profile = path("Settings/2").to_string();
+        fake.world()
+            .profiles
+            .get_mut(&profile)
+            .and_then(|settings| settings.get_mut("vpn"))
+            .unwrap()
+            .insert("service-type".to_owned(), value(service));
+        let profiles = nm.profiles().await.unwrap();
+        assert_eq!(profiles[0].routable, routable, "{service}");
+    }
 }
 
 #[tokio::test]

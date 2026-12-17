@@ -179,6 +179,10 @@ msgid "The password was rejected"
 msgstr "La contraseña ha sido rechazada"
 
 #: lib/format.js
+msgid "Connected, but its routes cannot be chosen"
+msgstr "Conectada, pero no se pueden elegir sus rutas"
+
+#: lib/format.js
 msgid "Only the chosen destinations"
 msgstr "Solo los destinos elegidos"
 
@@ -236,6 +240,10 @@ msgstr "No hay nada que recuperar"
 #: lib/format.js
 msgid "Splitway does not manage that VPN"
 msgstr "Splitway no gestiona esa VPN"
+
+#: lib/format.js
+msgid "Splitway cannot choose the routes of a VPN over PPP, such as L2TP"
+msgstr "Splitway no puede elegir las rutas de una VPN sobre PPP, como L2TP"
 
 #: lib/format.js
 msgid "Your user may not control Tailscale"

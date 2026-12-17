@@ -52,6 +52,8 @@ pub(super) struct Vpn {
     pub(super) ours: Option<ConnectionId>,
     /// Someone else began the one that is on its way.
     pub(super) from_outside: bool,
+    /// Its routes can be changed while it is up. Not over PPP.
+    pub(super) routable: bool,
 }
 
 impl Vpn {
@@ -78,6 +80,7 @@ impl Vpn {
             connection: None,
             ours: None,
             from_outside: false,
+            routable: true,
         }
     }
 
@@ -99,6 +102,8 @@ impl Vpn {
             VpnState::Down if self.connect_once => VpnHealth::Connecting,
             VpnState::Down => VpnHealth::Off,
             _ if self.leaving => VpnHealth::Disconnecting,
+            // NetworkManager never says it is up in a way we can use.
+            _ if !self.routable => VpnHealth::Unsupported,
             VpnState::Connecting => VpnHealth::Connecting,
             VpnState::NeedsAuth => VpnHealth::NeedsAuth,
             VpnState::Up(_) if self.health.is_responsive() => VpnHealth::Healthy,

@@ -26,6 +26,10 @@ pub use tun::{DNS_TUN, RESPONDER_ADDRESS};
 pub struct VpnProfile {
     pub id: VpnId,
     pub name: String,
+    /// Whether its routes can be changed while it is up. A VPN that runs over
+    /// PPP has a device that NetworkManager never activates, and
+    /// `Device.Reapply` refuses it.
+    pub routable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

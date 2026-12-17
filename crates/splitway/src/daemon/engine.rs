@@ -177,7 +177,10 @@ impl Engine {
     async fn start(&mut self) {
         self.refresh().await;
         self.started = true;
-        let managed: Vec<VpnId> = self.managed().map(|(id, _)| id.clone()).collect();
+        // One over PPP managed by an older version is left as it is: changing its
+        // profile again would only take its default route away.
+        let managed = self.managed().filter(|(_, vpn)| vpn.routable);
+        let managed: Vec<VpnId> = managed.map(|(id, _)| id.clone()).collect();
         for id in managed {
             if let Err(error) = self.split(&id).await {
                 warn!(%error, "a VPN could not be prepared");

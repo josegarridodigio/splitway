@@ -173,6 +173,9 @@ pub enum VpnHealth {
     /// Connected, but nothing comes back through it.
     Unresponsive,
     AuthFailed,
+    /// On, but over PPP (L2TP, PPTP, SSTP, Fortinet SSL): its routes cannot be
+    /// changed, so Splitway cannot manage it.
+    Unsupported,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

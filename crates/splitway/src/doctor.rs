@@ -202,11 +202,23 @@ async fn daemon() -> DoctorCheck {
                 .iter()
                 .filter(|r| r.state == splitway_api::RuleState::Error);
             let broken = broken.count();
-            check(
-                "daemon",
-                broken == 0,
-                format!("it answers, {broken} rules in error"),
-            )
+            // Managed before this was refused: its default route is gone and no
+            // route can be added. Only the count is told, never the name.
+            let over_ppp = status
+                .vpns
+                .iter()
+                .filter(|vpn| vpn.managed && vpn.health == splitway_api::VpnHealth::Unsupported)
+                .count();
+            let advice = if over_ppp > 0 {
+                format!(
+                    ", {over_ppp} managed VPNs over PPP: stop managing them with \
+                     `splitway vpn set NAME --managed off`"
+                )
+            } else {
+                String::new()
+            };
+            let detail = format!("it answers, {broken} rules in error{advice}");
+            check("daemon", broken == 0 && over_ppp == 0, detail)
         }
         Err(_) => check("daemon", false, "it does not answer"),
     }

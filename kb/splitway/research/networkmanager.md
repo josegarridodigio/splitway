@@ -16,6 +16,11 @@ Observed with 1.54 on Ubuntu 26.04. Each cost a bug or a spike.
 - The active connection is deleted before the signal about its end is read. Its path is
   the identity of that connection.
 - Connecting a VPN brings hundreds of signals with many devices.
+- A VPN over PPP (L2TP, PPTP, SSTP, Fortinet SSL) has a `ppp` device that stays
+  "disconnected", with an empty `IpInterface` and no applied connection, although the VPN
+  is activated (`VpnState` 5) and the device holds its address. `Device.Reapply` and
+  `GetAppliedConnection` fail with "Device is not activated". Seen with 1.54 on Fedora 43
+  and L2TP; OpenConnect's `vpn0` is "connected (externally)" and can be reapplied.
 - A tun created for DNS says "activating" for seconds after it works, and takes some
   milliseconds to be in the list of devices.
 - Disconnecting from any desktop menu gives reason 2, "user disconnected".

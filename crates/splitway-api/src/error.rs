@@ -21,6 +21,8 @@ pub enum ErrorCode {
     UnknownProfile,
     NothingToUndo,
     NotManaged,
+    /// The VPN runs over PPP, whose routes cannot be changed.
+    Unsupported,
     NotAllowed,
     /// The action can cut connectivity and was not confirmed.
     NeedsConfirmation,
@@ -32,7 +34,7 @@ pub enum ErrorCode {
 }
 
 /// Every code with its name on D-Bus.
-const NAMES: [(ErrorCode, &str); 16] = [
+const NAMES: [(ErrorCode, &str); 17] = [
     (ErrorCode::Invalid, "Invalid"),
     (ErrorCode::Forbidden, "Forbidden"),
     (ErrorCode::OnlyTailscale, "OnlyTailscale"),
@@ -42,6 +44,7 @@ const NAMES: [(ErrorCode, &str); 16] = [
     (ErrorCode::UnknownProfile, "UnknownProfile"),
     (ErrorCode::NothingToUndo, "NothingToUndo"),
     (ErrorCode::NotManaged, "NotManaged"),
+    (ErrorCode::Unsupported, "Unsupported"),
     (ErrorCode::NotAllowed, "NotAllowed"),
     (ErrorCode::NeedsConfirmation, "NeedsConfirmation"),
     (ErrorCode::NotRunning, "NotRunning"),
@@ -87,6 +90,9 @@ impl ErrorCode {
             Self::UnknownProfile => "List the profiles with `splitway tailscale status`.",
             Self::NothingToUndo => "Only the last removed rule can be brought back.",
             Self::NotManaged => "Manage it first with `splitway vpn set NAME --managed on`.",
+            Self::Unsupported => {
+                "Use an OpenVPN or OpenConnect profile for the same server, if it offers one."
+            }
             Self::NotAllowed => {
                 "An administrator can allow it once with `sudo tailscale set --operator=$USER`."
             }

@@ -37,7 +37,7 @@ test('the icon sums everything up', () => {
     equal(icon([vpn('connecting')]), 'disconnected');
     equal(icon([vpn('healthy'), vpn('off')]), 'degraded');
     equal(icon([vpn('healthy'), vpn('off', false)]), 'connected');
-    for (const health of ['unresponsive', 'auth-failed', 'needs-auth'])
+    for (const health of ['unresponsive', 'auth-failed', 'needs-auth', 'unsupported'])
         equal(icon([vpn(health)]), 'degraded');
     equal(icon([vpn('healthy')], [rule('a.example.com', [], 'error')]), 'degraded');
     equal(icon([vpn('healthy')], [rule('a.example.com', [], 'shadowed')]), 'connected');
@@ -106,8 +106,8 @@ test('names are never taken as patterns', () => {
 
 test('switches follow the state', () => {
     const on = health => Format.vpnState(vpn(health), t).on;
-    equal(['off', 'connecting', 'disconnecting', 'needs-auth', 'healthy', 'unresponsive', 'auth-failed'].map(on),
-        [false, true, false, true, true, true, false]);
+    equal(['off', 'connecting', 'disconnecting', 'needs-auth', 'healthy', 'unresponsive', 'auth-failed',
+        'unsupported'].map(on), [false, true, false, true, true, true, false, true]);
     const tailscale = (state, exit_node = null) => Format.tailscaleState({state, exit_node}, t);
     equal([tailscale('stopped').on, tailscale('stopping').on], [false, false]);
     const line = (...args) => Format.ruleLine(rule(...args), [vpn('off')], t);
@@ -120,7 +120,7 @@ test('switches follow the state', () => {
 
 test('every error has its own text', () => {
     const codes = ['Invalid', 'Forbidden', 'OnlyTailscale', 'Duplicate', 'UnknownVpn', 'UnknownRule', 'UnknownProfile',
-        'NothingToUndo', 'NotManaged', 'NotAllowed', 'NeedsConfirmation', 'NotRunning', 'Storage', 'Network',
+        'NothingToUndo', 'NotManaged', 'Unsupported', 'NotAllowed', 'NeedsConfirmation', 'NotRunning', 'Storage', 'Network',
         'Tailscale', 'Service', 'Internal'];
     equal(new Set(codes.map(code => Format.errorText({code}, t))).size, codes.length);
     equal(Format.errorText({code: 'New'}, t), Format.errorText({code: 'Internal'}, t));

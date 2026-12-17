@@ -243,6 +243,7 @@ impl Engine {
                 let detail = vpn.name.clone();
                 let mut config = self.config.clone();
                 config.vpns.insert(id, to);
+                self.refuse_unroutable(&config)?;
                 Ok(self.plan_config(config, "vpn-set", detail))
             }
             Command::SetVpnTraffic(id, traffic) => self.plan_traffic(&id, traffic),
@@ -408,6 +409,7 @@ impl Engine {
             vpns: vpns.into_iter().collect(),
             notifications,
         };
+        self.refuse_unroutable(&config)?;
         let mut plan = self.plan_config(config, "config-apply", "");
         plan.outcome.warnings = warnings;
         Ok(plan)
@@ -432,6 +434,20 @@ impl Engine {
             resolve,
         };
         Plan::new(effect, action, detail).risking(risk)
+    }
+
+    /// Refuses to begin managing a VPN over PPP. Its routes cannot be changed,
+    /// so managing it would only take its default route away.
+    fn refuse_unroutable(&self, config: &Config) -> Result<(), CommandError> {
+        let begins = |(id, vpn): &(&VpnId, &Vpn)| {
+            !vpn.routable
+                && !vpn.config.managed
+                && config.vpns.get(*id).is_some_and(|to| to.managed)
+        };
+        match self.vpns.iter().find(begins) {
+            Some((_, vpn)) => Err(CommandError::Unsupported(vpn.name.clone())),
+            None => Ok(()),
+        }
     }
 
     /// How this configuration can cut connectivity, if it can.

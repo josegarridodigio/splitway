@@ -457,6 +457,67 @@ async fn a_restart_of_networkmanager_is_repaired() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_vpn_over_ppp_is_never_managed() {
+    let fake = Fake::new();
+    fake.world().vpns.get_mut("office").unwrap().routable = false;
+    fake.world().up("office");
+    let rig = Rig::with(
+        fake,
+        config(&[("203.0.113.7", "office")], &[]),
+        tempfile::tempdir().unwrap(),
+    )
+    .await;
+    assert_eq!(office_view(&rig).health, VpnHealth::Unsupported);
+
+    let refused = rig
+        .daemon
+        .send(Command::SetVpnConfig(office(), ALWAYS_ON))
+        .await;
+    assert!(
+        matches!(refused, Err(CommandError::Unsupported(_))),
+        "{refused:?}"
+    );
+    let document = Command::ApplyConfig {
+        rules: vec![],
+        vpns: vec![(office(), ALWAYS_ON)],
+        notifications: true,
+    };
+    let refused = rig.daemon.send(document).await;
+    assert!(
+        matches!(refused, Err(CommandError::Unsupported(_))),
+        "{refused:?}"
+    );
+    rig.wait(10).await;
+    // Its default route stays: the profile is untouched and it is not reconnected.
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+    assert_eq!(rig.fake.world().count("disconnect office"), 0);
+    assert!(!office_view(&rig).config.managed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_vpn_over_ppp_managed_by_an_older_version_is_left_alone() {
+    let fake = Fake::new();
+    fake.world().vpns.get_mut("office").unwrap().routable = false;
+    fake.world().up("office");
+    let rig = Rig::with(
+        fake,
+        config(&[("203.0.113.7", "office")], &["office"]),
+        tempfile::tempdir().unwrap(),
+    )
+    .await;
+    rig.wait(10).await;
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+    assert_eq!(rig.fake.world().count("disconnect office"), 0);
+    assert_eq!(office_view(&rig).health, VpnHealth::Unsupported);
+    assert_eq!(rig.state(0), RuleState::Direct);
+
+    // Stopping to manage it is what the doctor asks for, and it works.
+    rig.send(Command::SetVpnConfig(office(), VpnConfig::default()))
+        .await;
+    assert!(!office_view(&rig).config.managed);
+}
+
+#[tokio::test(start_paused = true)]
 async fn managing_and_unmanaging_a_vpn_reconnects_it_and_restores_the_profile() {
     let fake = Fake::new();
     fake.world().up("office");

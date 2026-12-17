@@ -181,6 +181,10 @@ msgid "The password was rejected"
 msgstr ""
 
 #: lib/format.js
+msgid "Connected, but its routes cannot be chosen"
+msgstr ""
+
+#: lib/format.js
 msgid "Only the chosen destinations"
 msgstr ""
 
@@ -236,6 +240,10 @@ msgstr ""
 
 #: lib/format.js
 msgid "Splitway does not manage that VPN"
+msgstr ""
+
+#: lib/format.js
+msgid "Splitway cannot choose the routes of a VPN over PPP, such as L2TP"
 msgstr ""
 
 #: lib/format.js
