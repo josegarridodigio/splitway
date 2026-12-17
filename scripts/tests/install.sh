@@ -55,6 +55,12 @@ run() {
 home=$work/home
 extension=$home/.local/share/gnome-shell/extensions/$uuid
 
+# The shell ignores an extension that is not for its version, and then the test
+# of the menu waits for one that never comes.
+versions() { grep '"shell-version"' "$1" | tr -d ' ,'; }
+expect "the test of the menu for the same GNOME" \
+    '[ "$(versions "$root/extension/metadata.json")" = "$(versions "$root/extension/tests/driver/metadata.json")" ]'
+
 release 0.0.1
 # Not for this GNOME, or cut short on its way: nothing is touched.
 echo 48.3 >"$work/shell"

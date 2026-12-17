@@ -24,7 +24,7 @@ scripts/test-extension.sh screenshots/
 It runs the menu in a GNOME Shell of its own, with no window and on private
 buses, against the real daemon on an imaginary network. It checks what a person
 would do and leaves pictures. Run it after changing the extension; it needs
-GNOME Shell 50, so the hooks do not.
+GNOME Shell 49 or 50, so the hooks do not.
 
 ## Why things are as they are
 

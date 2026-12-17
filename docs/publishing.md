@@ -38,7 +38,7 @@ ignore changes that they make themselves, and why the preferences run a command
 | Process isolation | GTK only under `lib/prefs/`; `client.js` and `format.js`, which are shared, import neither GTK nor St |
 | No binaries in the package | The daemon is a separate program, over D-Bus |
 | Clipboard declared | In the description: the Copy button writes, nothing reads |
-| Only stable versions of the shell | GNOME 50, where the automatic test runs, and GNOME 49, tried by hand |
+| Only stable versions of the shell | GNOME 49 and 50, and the automatic test runs on both |
 | Compatible licence | MIT, with its text in the package |
 | No unnecessary files | `scripts/build-extension.sh` copies only what runs |
 

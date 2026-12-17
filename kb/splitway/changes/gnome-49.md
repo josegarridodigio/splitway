@@ -18,7 +18,14 @@ By hand, on Fedora 43 with GNOME Shell 49, after a new login: the menu, its VPNs
 destinations, and the preferences opened from the menu, with the daemon managing a real
 OpenVPN connection. The shell logged no error of the extension.
 
-`scripts/test-extension.sh` still needs GNOME 50: on GNOME 49 its preferences scenario did
-not finish in time, so the automatic test stays on 50 (`.github/workflows/menu.yml`).
+`scripts/test-extension.sh` passes there too, all three scenarios, on GNOME Shell 49.10 in
+a Fedora 43 container. At first none finished in time: the extension that drives the test
+declared only GNOME 50 in its own `metadata.json`, so the shell never loaded it and nothing
+happened until the time ran out. A version added to `extension/metadata.json` has to be
+added to `extension/tests/driver/metadata.json` as well; `scripts/tests/install.sh` checks
+that both say the same.
+
+`.github/workflows/menu.yml` runs it on GNOME 49 for every change and before every release,
+in English; Ubuntu 26.04 does it on GNOME 50 in both languages.
 
 What GNOME 49 does differently is in [[splitway/research/gnome-shell.md]].
