@@ -17,10 +17,7 @@ class VpnGroup {
         this.group = new Adw.PreferencesGroup();
 
         this.managed = new Follower(
-            new Adw.SwitchRow({
-                title: _('Manage with Splitway'),
-                subtitle: _('Otherwise Splitway leaves this VPN alone'),
-            }),
+            new Adw.SwitchRow({title: _('Manage with Splitway')}),
             on => this._manage(on));
         this._options = trafficOptions(context.t);
         this._traffic = new Adw.ComboRow({
@@ -47,9 +44,15 @@ class VpnGroup {
 
     update(vpn) {
         this._vpn = vpn;
+        const {gettext: _} = this._context.t;
         this.group.title = GLib.markup_escape_text(vpn.name, -1);
         this.group.description = vpnState(vpn, this._context.t).label;
         this.managed.follow(vpn.managed);
+        this.managed.row.subtitle = vpn.supported
+            ? _('Otherwise Splitway leaves this VPN alone')
+            : _('Splitway cannot choose the routes of a VPN over PPP, such as L2TP');
+        // One that is managed all the same can still be let go.
+        this.managed.row.sensitive = vpn.supported || vpn.managed;
         this._login.follow(vpn.connect_at_login);
         this._reconnect.follow(vpn.reconnect);
         this._followingTraffic = true;

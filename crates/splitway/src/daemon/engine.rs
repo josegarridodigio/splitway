@@ -177,9 +177,14 @@ impl Engine {
     async fn start(&mut self) {
         self.refresh().await;
         self.started = true;
-        let managed: Vec<VpnId> = self.managed().map(|(id, _)| id.clone()).collect();
-        for id in managed {
-            if let Err(error) = self.split(&id).await {
+        let managed = self.managed();
+        let managed: Vec<_> = managed.map(|(id, v)| (id.clone(), v.routable)).collect();
+        for (id, routable) in managed {
+            if !routable {
+                if let Err(error) = self.release(&id).await {
+                    warn!(%error, "a VPN over PPP could not be given back its settings");
+                }
+            } else if let Err(error) = self.split(&id).await {
                 warn!(%error, "a VPN could not be prepared");
             }
         }

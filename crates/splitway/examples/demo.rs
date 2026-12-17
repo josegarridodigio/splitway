@@ -22,6 +22,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Fake::new().with_tailscale()
     };
     fake.world().slow_to_leave = true;
+    // The other one runs over PPP, so it cannot be managed.
+    if let Some(lab) = fake.world().vpns.get_mut("lab") {
+        lab.routable = false;
+    }
     let rules = [
         ("build.example.com", "office"),
         ("*.example.com", "office"),

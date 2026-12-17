@@ -189,16 +189,19 @@ class Indicator extends PanelMenu.Button {
 
     _updateOffers(vpns) {
         const {gettext: _} = this._t;
-        const wanted = JSON.stringify(vpns?.map(({id, name}) => [id, name]) ?? null);
+        const wanted = JSON.stringify(vpns?.map(({id, name, supported}) => [id, name, supported]) ?? null);
         if (wanted === this._offered)
             return;
         this._offered = wanted;
         this._offers.removeAll();
-        if (vpns?.length === 0) {
-            const text = _('Add a VPN in GNOME Settings to begin');
+        const usable = vpns?.filter(vpn => vpn.supported) ?? [];
+        if (vpns && usable.length === 0) {
+            const text = vpns.length === 0
+                ? _('Add a VPN in GNOME Settings to begin')
+                : _('Your VPNs run over PPP and cannot be managed');
             this._offers.addMenuItem(new PopupMenu.PopupMenuItem(text, {reactive: false}));
         }
-        for (const vpn of vpns ?? []) {
+        for (const vpn of usable) {
             const text = _('Use %s only for chosen sites…').replace('%s', () => vpn.name);
             this._offers.addAction(text, () => this._offer(vpn));
         }

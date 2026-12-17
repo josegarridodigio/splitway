@@ -54,6 +54,29 @@ account allows works then. Only one account works at a time.
 Tailscale's routes come first. Either the active profile announces that network,
 or an exit node carries everything. Another profile may not.
 
+## A VPN says "unsupported"
+
+It runs over PPP: L2TP, PPTP, SSTP or Fortinet SSL. NetworkManager never makes
+its device ready for new routes, so Splitway cannot choose what goes through it
+and leaves it as it is. Many servers offer OpenVPN as well: ask for a profile of
+that kind.
+
+An earlier version of Splitway could manage it, and broke it. The next one gives
+it its original settings back when it starts. If `splitway doctor` still counts
+it, NetworkManager refused: `splitway vpn set NAME --managed off` tries again.
+
+## An OpenVPN server fails to "negotiate cipher"
+
+The log of NetworkManager says `failed to negotiate cipher with server` right
+after the password was accepted. Older servers, SoftEther among them, offer only
+a cipher such as `AES-128-CBC`, which OpenVPN 2.6 no longer uses by default. Add
+it to the profile:
+
+```sh
+nmcli connection modify NAME +vpn.data \
+  "data-ciphers=AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC"
+```
+
 ## The VPN asks for a password each time
 
 GNOME keeps it, not Splitway. In GNOME Settings, Network, edit the VPN and store

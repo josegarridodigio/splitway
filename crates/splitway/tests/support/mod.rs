@@ -40,6 +40,8 @@ pub struct Vpn {
     pub on_connect: OnConnect,
     /// Whether its DNS server answers.
     pub alive: bool,
+    /// False for a VPN over PPP: it connects, but never has a tunnel to use.
+    pub routable: bool,
     generation: u32,
     /// Counts its connections. One can negotiate again and still be the same.
     connection: u32,
@@ -117,9 +119,18 @@ impl World {
         if vpn.state == VpnState::Down {
             vpn.connection += 1;
         }
+        if !vpn.routable {
+            self.is(name, VpnState::Activated);
+            return;
+        }
         let tunnel = tunnel(name, vpn.generation);
         self.routes.insert(tunnel.device.clone(), BTreeSet::new());
         vpn.state = VpnState::Up(tunnel);
+        self.emit(NmEvent::VpnChanged(VpnId(name.into())));
+    }
+
+    pub fn is(&mut self, name: &str, state: VpnState) {
+        self.vpns.get_mut(name).unwrap().state = state;
         self.emit(NmEvent::VpnChanged(VpnId(name.into())));
     }
 
@@ -194,6 +205,7 @@ impl Fake {
             profile: ORIGINAL,
             on_connect: OnConnect::Works,
             alive: true,
+            routable: true,
             generation: 0,
             connection: 0,
         };
@@ -267,10 +279,11 @@ impl Network for Fake {
         let world = self.world();
         Ok(world
             .vpns
-            .keys()
-            .map(|n| VpnProfile {
+            .iter()
+            .map(|(n, vpn)| VpnProfile {
                 id: VpnId(n.clone()),
                 name: n.to_uppercase(),
+                routable: vpn.routable,
             })
             .collect())
     }

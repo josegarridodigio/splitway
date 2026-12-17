@@ -243,6 +243,7 @@ impl Engine {
                 let detail = vpn.name.clone();
                 let mut config = self.config.clone();
                 config.vpns.insert(id, to);
+                self.refuse_unroutable(&config)?;
                 Ok(self.plan_config(config, "vpn-set", detail))
             }
             Command::SetVpnTraffic(id, traffic) => self.plan_traffic(&id, traffic),
@@ -408,6 +409,7 @@ impl Engine {
             vpns: vpns.into_iter().collect(),
             notifications,
         };
+        self.refuse_unroutable(&config)?;
         let mut plan = self.plan_config(config, "config-apply", "");
         plan.outcome.warnings = warnings;
         Ok(plan)
@@ -432,6 +434,20 @@ impl Engine {
             resolve,
         };
         Plan::new(effect, action, detail).risking(risk)
+    }
+
+    /// Refuses to begin managing a VPN over PPP. Its routes cannot be changed,
+    /// so managing it would only take its default route away.
+    fn refuse_unroutable(&self, config: &Config) -> Result<(), CommandError> {
+        let begins = |(id, vpn): &(&VpnId, &Vpn)| {
+            !vpn.routable
+                && !vpn.config.managed
+                && config.vpns.get(*id).is_some_and(|to| to.managed)
+        };
+        match self.vpns.iter().find(begins) {
+            Some((_, vpn)) => Err(CommandError::Unsupported(vpn.name.clone())),
+            None => Ok(()),
+        }
     }
 
     /// How this configuration can cut connectivity, if it can.
@@ -618,6 +634,43 @@ impl Engine {
         } else {
             self.restart(id).await
         }
+    }
+
+    /// Stops managing a VPN over PPP. An earlier version could begin to, and
+    /// that took its default route away without giving it any other.
+    pub(super) async fn release(&mut self, id: &VpnId) -> Result<(), CommandError> {
+        let refused = |error: NmError| CommandError::Network(error.to_string());
+        let network = self.outside.system.network.clone();
+        let now = network.settings(id).await.map_err(refused)?;
+        let saved = self.state.saved.get(id).copied();
+        // Without a note of what it had, only our own change is undone.
+        let ours = saved.is_some() || now == SavedProfile::SPLIT;
+        let original = saved.unwrap_or(SavedProfile::DEFAULT);
+        if ours {
+            network.restore(id, &original).await.map_err(refused)?;
+        }
+        let mut config = self.config.clone();
+        let settings = config.vpns.entry(id.clone()).or_default();
+        settings.managed = false;
+        settings.traffic = Traffic::Chosen;
+        let settings = *settings;
+        // What it had is forgotten last, so that another start can finish this.
+        let stored = config.save(&self.paths.config);
+        stored.map_err(|error| CommandError::Storage(error.to_string()))?;
+        self.config = config;
+        self.state.saved.remove(id);
+        let vpn = self.vpns.get_mut(id).ok_or(CommandError::UnknownVpn)?;
+        vpn.config = settings;
+        let detail = vpn.name.clone();
+        self.record(Note {
+            origin: Origin::Daemon,
+            action: "vpn-release",
+            detail,
+        });
+        if ours && original != SavedProfile::SPLIT {
+            self.restart(id).await.map_err(refused)?;
+        }
+        Ok(())
     }
 
     /// Writes down what a profile has before it is changed for the first time.

@@ -457,6 +457,144 @@ async fn a_restart_of_networkmanager_is_repaired() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_vpn_over_ppp_is_never_managed() {
+    let fake = Fake::new();
+    fake.world().vpns.get_mut("office").unwrap().routable = false;
+    fake.world().up("office");
+    let rig = Rig::with(
+        fake,
+        config(&[("203.0.113.7", "office")], &[]),
+        tempfile::tempdir().unwrap(),
+    )
+    .await;
+    assert_eq!(office_view(&rig).health, VpnHealth::Unsupported);
+
+    let refused = rig
+        .daemon
+        .send(Command::SetVpnConfig(office(), ALWAYS_ON))
+        .await;
+    assert!(
+        matches!(refused, Err(CommandError::Unsupported(_))),
+        "{refused:?}"
+    );
+    let document = Command::ApplyConfig {
+        rules: vec![],
+        vpns: vec![(office(), ALWAYS_ON)],
+        notifications: true,
+    };
+    let refused = rig.daemon.send(document).await;
+    assert!(
+        matches!(refused, Err(CommandError::Unsupported(_))),
+        "{refused:?}"
+    );
+    rig.wait(10).await;
+    // Its default route stays: the profile is untouched and it is not reconnected.
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+    assert_eq!(rig.fake.world().count("disconnect office"), 0);
+    assert!(!office_view(&rig).config.managed);
+}
+
+/// A network where an earlier version managed a VPN over PPP: it split the
+/// profile as it did with any other, and wrote down what it had.
+async fn upgraded(connected: bool) -> Rig {
+    let old = Rig::start(&[("203.0.113.7", "office")]).await;
+    old.daemon.clone().shutdown().await;
+    let Rig { fake, dir, .. } = old;
+    {
+        let mut world = fake.world();
+        assert_eq!(world.vpns["office"].profile, SavedProfile::SPLIT);
+        world.down("office", false);
+        world.vpns.get_mut("office").unwrap().routable = false;
+        if connected {
+            world.up("office");
+        }
+        world.calls.clear();
+    }
+    Rig::with(fake, config_of_office(), dir).await
+}
+
+fn config_of_office() -> Config {
+    config(&[("203.0.113.7", "office")], &["office"])
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_vpn_over_ppp_managed_by_an_older_version_gets_its_settings_back() {
+    let rig = upgraded(true).await;
+    rig.wait(10).await;
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+    // The settings only count from the next connection on.
+    assert_eq!(rig.fake.world().count("disconnect office"), 1);
+    assert_eq!(rig.connections(), 1);
+    let view = office_view(&rig);
+    assert_eq!(view.health, VpnHealth::Unsupported);
+    assert!(!view.config.managed && !view.supported);
+    assert_eq!(rig.state(0), RuleState::Direct);
+    let saved = Config::load(&rig.dir.path().join("config.toml")).unwrap();
+    assert!(!saved.vpns[&office()].managed);
+    let history = rig.daemon.history().await;
+    assert_eq!(
+        (history[0].action.as_str(), history[0].origin),
+        ("vpn-release", Origin::Daemon)
+    );
+
+    // Once is enough.
+    let Rig {
+        fake, dir, daemon, ..
+    } = rig;
+    daemon.shutdown().await;
+    let rig = Rig::with(fake, saved, dir).await;
+    rig.wait(10).await;
+    assert_eq!(rig.fake.world().count("disconnect office"), 1);
+    assert_eq!(rig.daemon.history().await.len(), history.len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_vpn_over_ppp_that_is_off_gets_its_settings_back_too() {
+    let rig = upgraded(false).await;
+    rig.wait(600).await;
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+    assert_eq!(rig.connections(), 0);
+    let view = office_view(&rig);
+    assert_eq!(view.health, VpnHealth::Off);
+    assert!(!view.config.managed && !view.supported);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_profile_over_ppp_that_was_never_changed_is_not_reconnected() {
+    let fake = Fake::new();
+    fake.world().vpns.get_mut("office").unwrap().routable = false;
+    fake.world().up("office");
+    let rig = Rig::with(fake, config_of_office(), tempfile::tempdir().unwrap()).await;
+    rig.wait(10).await;
+    assert_eq!(rig.fake.world().vpns["office"].profile, ORIGINAL);
+    assert_eq!(rig.fake.world().count("disconnect office"), 0);
+    assert!(!office_view(&rig).config.managed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_vpn_over_ppp_says_how_far_its_connection_is() {
+    let fake = Fake::new();
+    fake.world().vpns.get_mut("office").unwrap().routable = false;
+    let rig = Rig::with(fake, config(&[], &[]), tempfile::tempdir().unwrap()).await;
+    for (state, health) in [
+        (VpnState::Down, VpnHealth::Off),
+        (VpnState::Connecting, VpnHealth::Connecting),
+        (VpnState::NeedsAuth, VpnHealth::NeedsAuth),
+        (VpnState::Activated, VpnHealth::Unsupported),
+    ] {
+        rig.fake.world().is("office", state);
+        rig.settle().await;
+        assert_eq!(rig.health(), health);
+    }
+    // Any other VPN is like that only until its device appears.
+    rig.fake.world().is("lab", VpnState::Activated);
+    rig.settle().await;
+    let snapshot = rig.snapshot();
+    let lab = snapshot.vpns.iter().find(|vpn| vpn.name == "LAB").unwrap();
+    assert_eq!((lab.health, lab.supported), (VpnHealth::Connecting, true));
+}
+
+#[tokio::test(start_paused = true)]
 async fn managing_and_unmanaging_a_vpn_reconnects_it_and_restores_the_profile() {
     let fake = Fake::new();
     fake.world().up("office");

@@ -41,6 +41,15 @@ const DNS_TUN_CHECKS: u32 = 100;
 const MAX_NESTING: u32 = 4;
 /// Tun, WireGuard and loopback devices have no local network behind them.
 const VIRTUAL_DEVICES: [u32; 3] = [16, 29, 32];
+/// VPN plugins whose tunnel is a PPP link. NetworkManager leaves that device
+/// disconnected, with no interface of its own, so its routes cannot be changed.
+/// Seen with L2TP; the others are here because they run over pppd too.
+const PPP_SERVICES: [&str; 4] = [
+    "org.freedesktop.NetworkManager.l2tp",
+    "org.freedesktop.NetworkManager.pptp",
+    "org.freedesktop.NetworkManager.sstp",
+    "org.freedesktop.NetworkManager.fortisslvpn",
+];
 
 #[derive(Debug, Clone)]
 pub struct NetworkManager {
@@ -296,9 +305,11 @@ impl Network for NetworkManager {
         let vpns = all.filter(|(_, s)| text(s, "connection", "type").as_deref() == Some("vpn"));
         let profile = |(_, s): (_, Settings)| {
             let id = VpnId(text(&s, "connection", "uuid")?);
+            let service = text(&s, "vpn", "service-type");
             Some(VpnProfile {
                 id,
                 name: text(&s, "connection", "id")?,
+                routable: service.as_deref().is_none_or(is_routable),
             })
         };
         Ok(vpns.filter_map(profile).collect())
@@ -315,7 +326,7 @@ impl Network for NetworkManager {
             Some(5) => self
                 .tunnel(path)
                 .await?
-                .map_or(VpnState::Connecting, VpnState::Up),
+                .map_or(VpnState::Activated, VpnState::Up),
             Some(_) => VpnState::Connecting,
         };
         Ok((state, Some(ConnectionId(path.to_owned()))))
@@ -531,6 +542,11 @@ fn servers(settings: &Settings) -> Vec<IpAddr> {
         whole.or_else(|| server.split(':').next()?.parse().ok())
     };
     remote.split([',', ' ']).filter_map(host).collect()
+}
+
+/// Whether a VPN of this plugin has a device whose routes can be changed.
+fn is_routable(service: &str) -> bool {
+    !PPP_SERVICES.contains(&service)
 }
 
 fn text(settings: &Settings, section: &str, key: &str) -> Option<String> {

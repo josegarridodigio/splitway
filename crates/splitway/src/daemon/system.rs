@@ -52,6 +52,7 @@ impl Engine {
             let vpn = self.vpns.entry(profile.id.clone());
             let vpn = vpn.or_insert_with(|| Vpn::new(profile.name.clone(), config));
             vpn.name = profile.name;
+            vpn.routable = profile.routable;
             // Only a connection that begins can come from someone. One that is
             // up negotiates again at times, and that is nobody's wish.
             if connection.is_some() && connection != vpn.connection {
@@ -97,7 +98,7 @@ impl Engine {
                     vpn.leaving = false;
                     self.state.applied.remove(&profile.id);
                 }
-                VpnState::Connecting | VpnState::NeedsAuth => {}
+                VpnState::Connecting | VpnState::NeedsAuth | VpnState::Activated => {}
             }
             vpn.state = state;
         }

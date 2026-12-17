@@ -105,6 +105,8 @@ only shows what the daemon says. More in
 - Sending chosen destinations through Tailscale is not supported, and neither is
   WireGuard. Splitway manages NetworkManager's VPN profiles, and OpenVPN is the
   one it is tested with.
+- VPNs that run over PPP (L2TP, PPTP, SSTP, Fortinet SSL) cannot be managed:
+  NetworkManager does not let their routes be changed while they are up.
 
 Something does not work? See [docs/troubleshooting.md](docs/troubleshooting.md).
 

@@ -59,6 +59,9 @@ async function run(window) {
     await until('the state', () => client.status?.rules.length === 5);
     const office = () => client.status.vpns.find(vpn => vpn.name === 'OFFICE');
     check('a group for each VPN', pages.vpns.groups.size === 2);
+    const manage = name => pages.vpns.groups.get(client.status.vpns.find(vpn => vpn.name === name).id).managed.row;
+    check('one over PPP cannot be managed', manage('OFFICE').sensitive && !manage('LAB').sensitive);
+    check('and it says why', manage('LAB').subtitle.includes('PPP') && !manage('OFFICE').subtitle.includes('PPP'));
     let buttons = 0;
     for (const name of ['vpns', 'destinations', 'general', 'activity', 'diagnostics']) {
         window.set_visible_page(pages[name]);

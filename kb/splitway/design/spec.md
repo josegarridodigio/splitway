@@ -38,6 +38,10 @@ directly.
 - Rules for Tailscale. It routes everything its active account allows, so a rule
   would suggest a choice that does not exist. This was built and then removed. v1 targets NetworkManager
   `vpn` profiles and is tested with OpenVPN.
+- VPNs over PPP (L2TP, PPTP, SSTP, Fortinet SSL). NetworkManager never activates
+  their device, so `Device.Reapply` refuses it. Managing one is refused with
+  `Unsupported`, one that is on shows as *unsupported*, and no interface offers
+  it. One managed by an earlier version is given back its settings at start.
 
 ## Anti-goals
 

@@ -7,7 +7,7 @@
 export function iconFor(status) {
     const managed = status?.vpns.filter(vpn => vpn.managed) ?? [];
     const healthy = managed.filter(vpn => vpn.health === 'healthy').length;
-    const trouble = managed.some(vpn => ['unresponsive', 'auth-failed', 'needs-auth'].includes(vpn.health)) ||
+    const trouble = managed.some(vpn => ['unresponsive', 'auth-failed', 'needs-auth', 'unsupported'].includes(vpn.health)) ||
         status?.rules.some(rule => rule.state === 'error');
     if (trouble || (healthy > 0 && healthy < managed.length))
         return 'degraded';
@@ -119,6 +119,7 @@ export function vpnState(vpn, t) {
         'healthy': _('Connected'),
         'unresponsive': _('Connected, but not answering'),
         'auth-failed': _('The password was rejected'),
+        'unsupported': _('Connected, but its routes cannot be chosen'),
     }[vpn.health] ?? vpn.health;
     return {label, on: !['off', 'disconnecting', 'auth-failed'].includes(vpn.health)};
 }
@@ -162,6 +163,7 @@ export function errorText(error, t) {
         UnknownProfile: _('That Tailscale profile no longer exists'),
         NothingToUndo: _('There is nothing to bring back'),
         NotManaged: _('Splitway does not manage that VPN'),
+        Unsupported: _('Splitway cannot choose the routes of a VPN over PPP, such as L2TP'),
         NotAllowed: _('Your user may not control Tailscale'),
         NeedsConfirmation: _('This has to be confirmed'),
         NotRunning: _('Splitway is not running'),
@@ -187,6 +189,7 @@ export function activityText(change, t) {
         'vpn-on': [fill(_('Connected %s')), 'network-vpn-symbolic'],
         'vpn-off': [fill(_('Disconnected %s')), 'network-vpn-disconnected-symbolic'],
         'vpn-set': [fill(_('Changed the settings of %s')), 'preferences-system-symbolic'],
+        'vpn-release': [fill(_('Stopped managing %s, which runs over PPP')), 'preferences-system-symbolic'],
         'traffic-all': [fill(_('All traffic through %s')), 'network-workgroup-symbolic'],
         'traffic-chosen': [fill(_('Only the chosen destinations through %s')), 'view-list-symbolic'],
         'notifications-on': [_('Turned on notifications'), 'preferences-system-symbolic'],
@@ -201,6 +204,7 @@ export function activityText(change, t) {
         cli: _('Command line'),
         mcp: _('AI agent'),
         system: _('The network menu'),
+        daemon: 'Splitway',
     }[change.origin] ?? _('Another program');
     return {title, icon, origin};
 }
